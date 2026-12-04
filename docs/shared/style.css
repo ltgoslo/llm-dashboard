@@ -2697,3 +2697,60 @@ details[open] > .tx-reasoning-sum::before { transform: translateY(-0.1rem) rotat
   .tv-rank-row { grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 2.4rem; }
   .tx-bubble { max-width: 88%; }
 }
+
+/* ────────────────────────────────────────────────────────────
+   Apple-style continuous squircles (progressive enhancement).
+   CSS `corner-shape: squircle` (superellipse(2)) pulls in ~0.159R
+   at 45° vs 0.293R for a circular arc, so radii are scaled ~1.6×
+   to preserve visual roundness while adding Apple's smooth G² lead-in.
+   Browsers without `corner-shape` keep the standard rounded radii above.
+   Circles (50%) and full capsules (999px) remain round.
+   ──────────────────────────────────────────────────────────── */
+
+@supports (corner-shape: squircle) {
+  :root {
+    --control-radius: 10px;
+    --radius: 16px;
+  }
+  .shot-toggle::before,
+  button.md-row::before,
+  .js-plotly-plot .plotly .modebar-btn[data-title]::after,
+  :is(
+    .ui-select, .shot-toggle,
+    .shot-btn, .ci-btn, .wsm-btn, .md-shot,
+    .small-btn, .model-search, .tx-pick, .comparison-page .settings-toggle,
+    .js-plotly-plot .plotly .modebar-btn,
+    input[type="checkbox"], .tx-tile,
+    .ui-select-options, .ui-select-options li[role="option"],
+    .tx-list, .tx-list-row,
+    .info-card, .custom-tooltip, .progress-legend, .model-detail,
+    .module, .tv-sheet, .tv-template, .markdown pre, .markdown code,
+    .about-formula, .about-citation, .tx-bubble,
+    .size-label, .task-row, .tv-slot, .pl-item,
+    .tv-rank-row, .tx-other-sum
+  ) {
+    corner-shape: squircle;
+  }
+  .shot-toggle { border-radius: 9px; }
+  input[type="checkbox"] { border-radius: 7px; }
+  .tx-tile { border-radius: 5px; }
+  :is(.size-label, .task-row, .tv-slot, .markdown code, .pl-item) { border-radius: 6.5px; }
+  :is(.tv-rank-row, .tx-other-sum) { border-radius: 8px; }
+  button.md-row::before,
+  :is(.ui-select-options li[role="option"], .tx-list-row) { border-radius: 9.5px; }
+  :is(.about-formula, .about-citation) { border-radius: 10px; }
+  :is(.info-card, .custom-tooltip, .tv-template, .markdown pre) { border-radius: 13px; }
+  :is(.ui-select-options, .tx-list, .progress-legend, .model-detail) { border-radius: 16px; }
+  .module { border-radius: 19px; }
+  .tv-sheet { border-radius: 22px; }
+  .tx-bubble { border-radius: 24px; }
+
+  @media (min-width: 1180px) {
+    .model-detail { border-radius: 0; }
+  }
+  @media (max-width: 640px) {
+    .tv-sheet,
+    .model-detail,
+    .comparison-page .picker-module { border-radius: 0; }
+  }
+}

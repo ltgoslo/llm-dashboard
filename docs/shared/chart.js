@@ -407,6 +407,100 @@ export function refreshBarHover(chartEl) {
  *  Instead, do the reverse: move `.yaxislayer-above` to *before*
  *  `.overplot` in the subplot. That preserves all transforms and just
  *  reorders the painting so bars/logos paint on top. */
+/** Rewrite a Plotly rounded-bar SVG path (circular A arcs or Q curves on its
+ *  outer end) to Apple-style continuous superellipse(2) squircle corners,
+ *  scaling the corner lead-in by 1.65× (clamped to bar dimensions) so visual
+ *  roundness matches circular cornerradius while eliminating the tangent kink. */
+function squircleBarPath(d) {
+  if (!d || (!d.includes("A") && !d.includes("a") && !d.includes("Q") && !d.includes("q"))) return d;
+  const cmds = d.match(/[MLHVAZQmlhvazq][^MLHVAZQmlhvazq]*/g);
+  if (!cmds) return d;
+  let cx = 0, cy = 0;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const curves = [];
+  const track = (x, y) => {
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  };
+  for (const seg of cmds) {
+    const op = seg[0];
+    const nums = (seg.slice(1).match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || []).map(Number);
+    if (op === "M" || op === "L") {
+      for (let i = 0; i + 1 < nums.length; i += 2) { cx = nums[i]; cy = nums[i + 1]; track(cx, cy); }
+    } else if (op === "m" || op === "l") {
+      for (let i = 0; i + 1 < nums.length; i += 2) { cx += nums[i]; cy += nums[i + 1]; track(cx, cy); }
+    } else if (op === "H") {
+      for (const v of nums) { cx = v; track(cx, cy); }
+    } else if (op === "h") {
+      for (const v of nums) { cx += v; track(cx, cy); }
+    } else if (op === "V") {
+      for (const v of nums) { cy = v; track(cx, cy); }
+    } else if (op === "v") {
+      for (const v of nums) { cy += v; track(cx, cy); }
+    } else if (op === "A" || op === "a") {
+      for (let i = 0; i + 6 < nums.length; i += 7) {
+        const sx = cx, sy = cy;
+        const rx = Math.abs(nums[i]), ry = Math.abs(nums[i + 1]);
+        cx = op === "A" ? nums[i + 5] : cx + nums[i + 5];
+        cy = op === "A" ? nums[i + 6] : cy + nums[i + 6];
+        track(cx, cy);
+        if (rx > 0 || ry > 0) curves.push({ sx, sy, ex: cx, ey: cy, r: Math.max(rx, ry) });
+      }
+    } else if (op === "Q" || op === "q") {
+      for (let i = 0; i + 3 < nums.length; i += 4) {
+        const sx = cx, sy = cy;
+        const qx = op === "Q" ? nums[i] : cx + nums[i];
+        const qy = op === "Q" ? nums[i + 1] : cy + nums[i + 1];
+        cx = op === "Q" ? nums[i + 2] : cx + nums[i + 2];
+        cy = op === "Q" ? nums[i + 3] : cy + nums[i + 3];
+        track(qx, qy); track(cx, cy);
+        const r = Math.max(Math.abs(cx - sx), Math.abs(cy - sy));
+        if (r > 0) curves.push({ sx, sy, ex: cx, ey: cy, r });
+      }
+    }
+  }
+  const w = x1 - x0, h = y1 - y0;
+  if (!curves.length || !(w > 0 && h > 0)) return d;
+  const r = Math.max(...curves.map((k) => k.r));
+  const eps = 1.5;
+  const touches = (pred) => curves.filter((k) => pred(k.sx, k.sy) || pred(k.ex, k.ey)).length;
+  const topN = touches((_, y) => Math.abs(y - y0) <= eps);
+  const botN = touches((_, y) => Math.abs(y - y1) <= eps);
+  const rightN = touches((x) => Math.abs(x - x1) <= eps);
+  const leftN = touches((x) => Math.abs(x - x0) <= eps);
+  const f = (n) => +n.toFixed(2);
+  // Continuous superellipse(2) single-cubic corner: P1=(c,0), P2=(0,c) with c=0.091*R.
+  if (topN >= 2 && botN < 2) {
+    const R = Math.min(r * 1.65, w / 2, h), c = R * 0.091;
+    return `M${f(x0)},${f(y1)}V${f(y0 + R)}C${f(x0)},${f(y0 + c)} ${f(x0 + c)},${f(y0)} ${f(x0 + R)},${f(y0)}H${f(x1 - R)}C${f(x1 - c)},${f(y0)} ${f(x1)},${f(y0 + c)} ${f(x1)},${f(y0 + R)}V${f(y1)}Z`;
+  }
+  if (botN >= 2 && topN < 2) {
+    const R = Math.min(r * 1.65, w / 2, h), c = R * 0.091;
+    return `M${f(x0)},${f(y0)}V${f(y1 - R)}C${f(x0)},${f(y1 - c)} ${f(x0 + c)},${f(y1)} ${f(x0 + R)},${f(y1)}H${f(x1 - R)}C${f(x1 - c)},${f(y1)} ${f(x1)},${f(y1 - c)} ${f(x1)},${f(y1 - R)}V${f(y0)}Z`;
+  }
+  if (rightN >= 2 && leftN < 2) {
+    const R = Math.min(r * 1.65, h / 2, w), c = R * 0.091;
+    return `M${f(x0)},${f(y0)}H${f(x1 - R)}C${f(x1 - c)},${f(y0)} ${f(x1)},${f(y0 + c)} ${f(x1)},${f(y0 + R)}V${f(y1 - R)}C${f(x1)},${f(y1 - c)} ${f(x1 - c)},${f(y1)} ${f(x1 - R)},${f(y1)}H${f(x0)}Z`;
+  }
+  if (leftN >= 2 && rightN < 2) {
+    const R = Math.min(r * 1.65, h / 2, w), c = R * 0.091;
+    return `M${f(x1)},${f(y0)}H${f(x0 + R)}C${f(x0 + c)},${f(y0)} ${f(x0)},${f(y0 + c)} ${f(x0)},${f(y0 + R)}V${f(y1 - R)}C${f(x0)},${f(y1 - c)} ${f(x0 + c)},${f(y1)} ${f(x0 + R)},${f(y1)}H${f(x1)}Z`;
+  }
+  return d;
+}
+
+/** Rewrite Plotly bar <path> corners to continuous squircles across all browsers. */
+function applySquircleBars(chartEl) {
+  if (!chartEl) return;
+  chartEl.querySelectorAll(".barlayer .trace.bars .points path").forEach((el) => {
+    const cur = el.getAttribute("d") || "";
+    if (!cur || cur === el._squircleD) return;
+    const sq = squircleBarPath(cur);
+    el._squircleD = sq;
+    if (sq !== cur) el.setAttribute("d", sq);
+  });
+}
+
 function liftBarsAndLogos(chartEl) {
   chartEl.querySelectorAll(".subplot.xy").forEach((subplot) => {
     const overplot = subplot.querySelector(".overplot");
@@ -414,6 +508,7 @@ function liftBarsAndLogos(chartEl) {
     const yaxisLabels = subplot.querySelector(":scope > .yaxislayer-above");
     if (yaxisLabels) subplot.insertBefore(yaxisLabels, overplot);
   });
+  applySquircleBars(chartEl);
   // UiO logo: pivot-point fix needs a reliable selector. Plotly inlines
   // the PNG as a base64 data URL on the DOM element, so we can't match
   // by `href` or by rendered dimensions (every logo gets the same sizex/
@@ -1379,6 +1474,7 @@ export function plotChart(traces, layout, config, onHover, onUnhover) {
   chartEl._cbBarRecapture = barIndices.length && !horizontal
     ? () => {
         if (chartEl._barAnimating || chartEl._skipBarRecapture) return;
+        applySquircleBars(chartEl);
         captureNaturalRects(chartEl);
         chartEl._barHoverRedrawn?.();
       }
