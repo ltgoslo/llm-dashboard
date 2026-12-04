@@ -47,15 +47,13 @@ import {
   defaultTaskDisplayName,
 } from "./ui.js";
 
+// Floating legend cards inside the plot: solid white, bordered like the
+// controls (--control-border, read in legendFor); style.css gives their
+// background rect the controls' corner radius and drop shadow via `legend-card`.
 const PROGRESS_LEGEND = {
-  x: 0.98, y: 0.02, xanchor: "right", yanchor: "bottom",
-  bgcolor: "rgba(255,255,255,0.7)", borderwidth: 0,
+  x: 0.985, y: 0.02, xanchor: "right", yanchor: "bottom",
+  bgcolor: "#ffffff", borderwidth: 1,
 };
-// A card inset from the plot's top-left corner (clear of the y-axis
-// labels), solid white, bordered like the controls (the stylesheet's
-// --control-border, read in legendFor); style.css gives its background
-// rect the controls' corner radius and drop shadow through the chart's
-// `legend-card` class (set in progressLayout).
 const TOP_LEFT_LEGEND = {
   x: 0.015, y: 0.98, xanchor: "left", yanchor: "top",
   bgcolor: "#ffffff", borderwidth: 1,
@@ -199,9 +197,8 @@ function legendFor(config, narrow) {
       bgcolor: "rgba(0,0,0,0)", borderwidth: 0,
     };
   }
-  return config.legendPosition === "top-left"
-    ? { ...TOP_LEFT_LEGEND, bordercolor: controlBorderColor() }
-    : PROGRESS_LEGEND;
+  const base = config.legendPosition === "top-left" ? TOP_LEFT_LEGEND : PROGRESS_LEGEND;
+  return { ...base, bordercolor: controlBorderColor() };
 }
 
 /** Layout fragment for Plotly's built-in legend. Dashboards using
@@ -437,7 +434,7 @@ function progressLayout(config, trajectories, yRange, showlegend) {
   const showPlotlyLegend = !useHtmlLegend && showlegend;
   const xRange = tightXRange(config, trajectories);
   document.getElementById("chart")?.classList.toggle(
-    "legend-card", !narrow && !useHtmlLegend && config.legendPosition === "top-left");
+    "legend-card", !narrow && !useHtmlLegend && showPlotlyLegend);
   return getPlotlyLayout({
     margin: narrow
       ? { l: 46, r: 8, t: 8, b: showPlotlyLegend ? 90 : 50 }
