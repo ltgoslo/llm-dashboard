@@ -122,11 +122,14 @@ export function exportChartDataAsJSON(gd, metadata, filename) {
         const n = band.x.length / 2;
         for (let i = 0; i < n; i++) bandAt.set(band.x[i], [band.y[2 * n - 1 - i], band.y[i]]);
       }
+      // A progress chart with a broken x-axis plots x past the cut shifted
+      // (progress.js makeXScale): export the token count.
+      const toX = gd._xScale?.toTokens || ((xv) => xv);
       const points = [];
       Array.from(t.x).forEach((xv, i) => {
         const y = t.y[i];
         if (y == null) return;
-        const p = { x: exportNumber(xv), y: exportNumber(y) };
+        const p = { x: exportNumber(toX(xv)), y: exportNumber(y) };
         const b = bandAt.get(xv);
         if (b) p.ci_95 = b.map(exportNumber);
         points.push(p);
@@ -557,22 +560,23 @@ const LINE_CLIP_PAD = 10;   // px beyond each side of the plot rect so edge mark
  *  never spill above/under a fixed y-range) and pad it by LINE_CLIP_PAD px
  *  horizontally so markers at the first/last x-position aren't half-clipped
  *  while zoomed traces still stay clipped inside the plot box. Plotly
- *  REUSES this rect node across redraws/resizes/zooms and resets its
- *  x/width back to the tight plot bounds, so we re-apply on every
- *  plotly_afterplot, guarding against double-padding. */
+ *  REUSES this rect node across redraws/resizes/zooms and resets its width
+ *  back to the plot's (on every redraw, a hover's restyle included), so we
+ *  re-apply on every plotly_afterplot, guarding against double-padding.
+ *  Plotly never sets the rect's x (0, the plot's left edge), so x is set
+ *  absolutely: shifting it from its current value moved the clip 10px left
+ *  on every hover, cutting the traces off from the right. */
 function widenLineModeClip(chartEl) {
   const rects = chartEl.querySelectorAll(
     'clipPath.plotclip > rect, clipPath[id$="plot"] > rect'
   );
   rects.forEach((rect) => {
     const w = parseFloat(rect.getAttribute("width"));
-    const x = parseFloat(rect.getAttribute("x")) || 0;
     if (!Number.isFinite(w) || w <= 0) return;
+    rect.setAttribute("x", String(-LINE_CLIP_PAD));
     if (rect._paddedW != null && Math.abs(w - rect._paddedW) < 0.5) return;
-    const paddedW = w + LINE_CLIP_PAD * 2;
-    rect._paddedW = paddedW;
-    rect.setAttribute("x", String(x - LINE_CLIP_PAD));
-    rect.setAttribute("width", String(paddedW));
+    rect._paddedW = w + LINE_CLIP_PAD * 2;
+    rect.setAttribute("width", String(rect._paddedW));
   });
 }
 

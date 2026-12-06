@@ -84,31 +84,113 @@ function emphasisFor(traj) {
         hoverW: LINE_WIDTH_HOVER, hoverS: MARKER_SIZE_HOVER, symbol: "circle" };
 }
 
-/** Emphasize the hovered run: thicken its line and enlarge its markers.
- *  Pass null to clear. One Plotly.restyle call swaps the previous and new
- *  emphasis together; a same-trace no-op guard keeps mousemoves along a
- *  line from re-restyling. Bands are hoverinfo:"skip", so curve numbers
- *  here always refer to line traces. */
+/** The line traces emphasized together with trace `curve`: every line of
+ *  its legend group (runs sharing one legend entry, see legendGroupOf);
+ *  bands, which share the group, excluded. */
+function emphasisGroup(data, curve) {
+  const tr = curve != null ? data[curve] : null;
+  if (!tr) return [];
+  if (tr.legendgroup == null) return [curve];
+  const out = [];
+  data.forEach((t, i) => { if (t.fill !== "toself" && t.legendgroup === tr.legendgroup) out.push(i); });
+  return out;
+}
+
+/** Emphasize the hovered run: thicken its line and enlarge its markers
+ *  (and those of the runs sharing its legend entry). Pass null to clear.
+ *  One Plotly.restyle call swaps the previous and new emphasis together; a
+ *  same-trace no-op guard keeps mousemoves along a line from re-restyling.
+ *  Bands are hoverinfo:"skip", so curve numbers here always refer to line
+ *  traces. */
 function setTraceEmphasis(curve) {
   const chartEl = document.getElementById("chart");
   if (!chartEl || !chartEl.data) return;
   const prev = chartEl._emphasizedTrace ?? null;
   if (prev === curve) return;
   chartEl._emphasizedTrace = curve;
-  const indices = [], widths = [], sizes = [];
-  if (prev != null && prev < chartEl.data.length) {
-    const e = chartEl.data[prev]._emph;
-    indices.push(prev);
-    widths.push(e ? e.baseW : LINE_WIDTH); sizes.push(e ? e.baseS : MARKER_SIZE);
+  const styles = new Map();   // trace index → [line width, marker size]
+  for (const i of emphasisGroup(chartEl.data, prev)) {
+    const e = chartEl.data[i]._emph;
+    styles.set(i, [e ? e.baseW : LINE_WIDTH, e ? e.baseS : MARKER_SIZE]);
   }
-  if (curve != null && curve < chartEl.data.length) {
-    const e = chartEl.data[curve]._emph;
-    indices.push(curve);
-    widths.push(e ? e.hoverW : LINE_WIDTH_HOVER); sizes.push(e ? e.hoverS : MARKER_SIZE_HOVER);
+  for (const i of emphasisGroup(chartEl.data, curve)) {
+    const e = chartEl.data[i]._emph;
+    styles.set(i, [e ? e.hoverW : LINE_WIDTH_HOVER, e ? e.hoverS : MARKER_SIZE_HOVER]);
   }
-  if (indices.length) {
-    Plotly.restyle(chartEl, { "line.width": widths, "marker.size": sizes }, indices);
+  if (styles.size) {
+    const values = [...styles.values()];
+    Plotly.restyle(chartEl, {
+      "line.width": values.map((v) => v[0]), "marker.size": values.map((v) => v[1]),
+    }, [...styles.keys()]);
   }
+}
+
+// Hovering a run's line between two checkpoints emphasizes the run too
+// (Plotly's hover only picks the checkpoints). A checkpoint hover takes
+// precedence, as it also shows that checkpoint's tooltip, and so does a
+// hovered legend entry.
+
+/** How close to a drawn line (px from its centre) the pointer must be. */
+const SEGMENT_HIT_PX = 6;
+
+function distanceToSegment(px, py, x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / len2)) : 0;
+  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+}
+
+/** Index of the visible line trace drawn nearest the client point, if
+ *  within SEGMENT_HIT_PX — not in the blank strip of a broken x-axis — or
+ *  null. Of lines drawn over each other (a side run starting on the main
+ *  line), the one on top: the higher zorder, then the later trace. */
+function lineTraceAt(chartEl, clientX, clientY) {
+  const xa = chartEl._fullLayout?.xaxis, ya = chartEl._fullLayout?.yaxis;
+  const plot = chartEl.querySelector(".nsewdrag");
+  if (!xa || !ya || !plot || !chartEl.data) return null;
+  const r = plot.getBoundingClientRect();
+  const px = clientX - r.left, py = clientY - r.top;
+  if (px < 0 || py < 0 || px > r.width || py > r.height) return null;
+  const cut = chartEl._xScale?.cut;
+  if (cut && px >= xa.l2p(cut.from) && px <= xa.l2p(cut.to)) return null;
+  let best = null, bestDistance = Infinity, bestRank = -Infinity;
+  chartEl.data.forEach((t, i) => {
+    if (t.fill === "toself" || t.visible === false || t.visible === "legendonly"
+      || !String(t.mode).includes("lines")) return;
+    let d = Infinity;
+    for (let k = 0; k + 1 < t.x.length; k++) {
+      if (t.y[k] == null || t.y[k + 1] == null) continue;
+      d = Math.min(d, distanceToSegment(px, py, xa.l2p(t.x[k]), ya.l2p(t.y[k]), xa.l2p(t.x[k + 1]), ya.l2p(t.y[k + 1])));
+    }
+    if (d > SEGMENT_HIT_PX) return;
+    // Within half a pixel counts as the same line: the one on top wins.
+    const rank = (t.zorder || 0) * 1e6 + i;
+    if (d < bestDistance - 0.5 || (d <= bestDistance + 0.5 && rank > bestRank)) {
+      best = i; bestDistance = d; bestRank = rank;
+    }
+  });
+  return best;
+}
+
+/** The emphasis the pointer asks for when it is on no checkpoint: the
+ *  hovered legend entry's run, else the run whose line it is on. */
+function restingEmphasis(chartEl) {
+  return chartEl._legendEmphasis ?? chartEl._segmentHover ?? null;
+}
+
+/** Bound once per chart container, like attachLegendHoverEmphasis. */
+function attachSegmentHover(chartEl) {
+  if (chartEl._segmentHoverBound) return;
+  chartEl._segmentHoverBound = true;
+  chartEl.addEventListener("mousemove", (ev) => {
+    const onLegend = ev.target.closest?.(".infolayer .legend");
+    chartEl._segmentHover = onLegend ? null : lineTraceAt(chartEl, ev.clientX, ev.clientY);
+    if (!chartEl._pointHover) setTraceEmphasis(restingEmphasis(chartEl));
+  });
+  chartEl.addEventListener("mouseleave", () => {
+    chartEl._segmentHover = null;
+    if (!chartEl._pointHover) setTraceEmphasis(restingEmphasis(chartEl));
+  });
 }
 
 /** Map a legend entry's <g class="traces"> element to its trace index in
@@ -170,8 +252,11 @@ export function renderProgressChart(config) {
   if (chartEl) {
     chartEl._emphasizedTrace = null;
     chartEl._legendEmphasis = null;
+    chartEl._segmentHover = null;
+    chartEl._pointHover = false;
     chartEl._lastProgressConfig = config;
     attachLegendHoverEmphasis(chartEl);
+    attachSegmentHover(chartEl);
     if (!chartEl._narrowProgressBound) {
       chartEl._narrowProgressBound = true;
       window.matchMedia(NARROW_PROGRESS).addEventListener("change", () => {
@@ -335,25 +420,126 @@ function renderProgressLegend(config, trajectories, bandCount, traces) {
 }
 
 /** With config.xRangeTight, pin the x-axis to the first/last checkpoint
- *  (token units) across all trajectories plus a small margin (3% of the
- *  span on either side, config.xRangePad to change), replacing Plotly's
- *  larger autorange padding so the data spans almost the full plot width
- *  while the edge markers and the outermost tick label still fit. Returns
+ *  across all trajectories plus a small margin (3% of the plotted span on
+ *  either side, config.xRangePad to change), replacing Plotly's larger
+ *  autorange padding so the data spans almost the full plot width while the
+ *  edge markers and the outermost tick label still fit. In plot units (the
+ *  token count, unless the axis is broken: see makeXScale). Returns
  *  undefined when disabled or degenerate (single x value). */
-function tightXRange(config, trajectories) {
+function tightXRange(config, trajectories, scale) {
   if (!config.xRangeTight) return undefined;
-  let min = Infinity, max = -Infinity;
-  for (const traj of trajectories) {
-    if (traj.reference) continue;
-    for (const x of traj.checkpoints()) {
-      const t = config.xToTokens(x);
-      if (t < min) min = t;
-      if (t > max) max = t;
-    }
-  }
+  const xs = runCheckpointXs(config, trajectories);
+  if (!xs.length) return undefined;
+  const min = scale.toPlot(xs[0]), max = scale.toPlot(xs[xs.length - 1]);
   if (!(min < max)) return undefined;
-  const pad = (max - min) * (config.xRangePad ?? 0.03);
+  const pad = (max - min) * xRangePad(config);
   return [min - pad, max + pad];
+}
+
+function xRangePad(config) {
+  return config.xRangePad ?? 0.03;
+}
+
+// A broken x-axis (config.xBreak): when the plotted runs' checkpoints fall
+// into two groups with a gap between them wider than both groups together
+// (norprelude's anneal from Prelude's final 10T-token checkpoint, ~1.8T
+// tokens after the other runs' last checkpoints), the gap is cut out of the
+// axis. Both sides keep the same tokens per pixel; the cut is a blank strip
+// across the plot with a double slash in the tick-label row, and the ticks
+// are placed and labelled here, as the plotted x is no longer the token
+// count. Without a break (or with config.xBreak unset) plot x = tokens.
+
+/** The cut's width on the plot (from the last checkpoint before the gap to
+ *  the first after it), as a share of the token span kept. */
+const X_CUT_SHARE = 0.12;
+const IDENTITY_X_SCALE = { toPlot: (t) => t, toTokens: (x) => x, cut: null };
+
+/** The mapping between tokens and plot x for the runs shown: identity, or
+ *  with a cut `{ shift, mid, from, to }` — the tokens the plot skips, and
+ *  the plot x of the cut's middle and of its blank strip's edges. */
+function makeXScale(config, trajectories) {
+  if (!config.xBreak) return IDENTITY_X_SCALE;
+  const xs = runCheckpointXs(config, trajectories);
+  let gap = 0, at = -1;
+  for (let i = 0; i + 1 < xs.length; i++) {
+    if (xs[i + 1] - xs[i] > gap) { gap = xs[i + 1] - xs[i]; at = i; }
+  }
+  const kept = xs.length ? xs[xs.length - 1] - xs[0] - gap : 0;
+  if (at < 0 || !(kept > 0) || gap <= kept) return IDENTITY_X_SCALE;
+  const a = xs[at], b = xs[at + 1];
+  const width = kept * X_CUT_SHARE;
+  const shift = b - a - width;
+  // The blank strip leaves the same margin to the checkpoints either side
+  // as the plot's outer edges leave to the first and last checkpoint.
+  const margin = (kept + width) * xRangePad(config);
+  return {
+    toPlot: (t) => (t >= b ? t - shift : t),
+    toTokens: (x) => (x >= a + width / 2 ? x + shift : x),
+    cut: { shift, mid: a + width / 2, from: a + margin, to: a + width - margin },
+  };
+}
+
+/** Keep the plotted x-scale on the chart, for the hover's token count. */
+function setXScale(scale) {
+  const chartEl = document.getElementById("chart");
+  if (chartEl) chartEl._xScale = scale;
+}
+
+/** Tick values every `step` tokens over [lo, hi] (tokens). */
+function ticksBetween(lo, hi, step) {
+  const ticks = [];
+  for (let k = Math.ceil(lo / step); k * step <= hi; k++) ticks.push(k * step);
+  return ticks;
+}
+
+/** "−50B", "0", "300B", "2.05T": a tick label in the style of Plotly's own
+ *  ("B" exponent format), with as many decimals as the step needs. */
+function formatTokenTick(t, step) {
+  if (Math.abs(t) < step / 2) return "0";
+  const abs = Math.abs(t);
+  const [div, suffix] = abs >= 1e12 ? [1e12, "T"] : abs >= 1e9 ? [1e9, "B"]
+    : abs >= 1e6 ? [1e6, "M"] : abs >= 1e3 ? [1e3, "k"] : [1, ""];
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step / div) - 1e-9));
+  return (t < 0 ? "−" : "") + Number((abs / div).toFixed(decimals)) + suffix;
+}
+
+/** Layout of a broken x-axis: ticks on both sides of the cut at Plotly's
+ *  own spacing (one per ≥80px, 1/2/5 × 10^n tokens), and the cut's shapes —
+ *  a strip in the plot's background colour over everything plotted in it
+ *  (gridlines, the reference lines) and a double slash on the tick row. */
+function brokenXAxis(scale, range, plotWidth) {
+  const { shift, mid, from, to } = scale.cut;
+  const nt = Math.min(Math.max(plotWidth / 80, 4), 9) + 1;
+  const rough = (range[1] - range[0]) / nt;
+  const base = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * base).find((s) => s >= rough * (1 - 1e-9));
+  // Ticks up to the strip's edges on either side (the left side's plot x
+  // is its token count).
+  const left = ticksBetween(range[0], from, step);
+  const right = ticksBetween(to + shift, range[1] + shift, step);
+  const tokens = [...left, ...right];
+  const surface = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim() || "#ffffff";
+  const slash = (dx) => `M${dx - 3},-22 L${dx + 3},-8`;   // pixels, up from the plot's bottom edge
+  return {
+    xaxis: {
+      tickmode: "array",
+      tickvals: tokens.map(scale.toPlot),
+      ticktext: tokens.map((t) => formatTokenTick(t, step)),
+    },
+    shapes: [
+      {
+        type: "rect", layer: "above", xref: "x", yref: "paper",
+        x0: from, x1: to, y0: 0, y1: 1,
+        fillcolor: surface, line: { width: 0 },
+      },
+      {
+        type: "path", layer: "above", xref: "x", yref: "paper",
+        xsizemode: "pixel", ysizemode: "pixel", xanchor: mid, yanchor: 0,
+        path: slash(-3) + " " + slash(3),
+        line: { color: "#8a94a3", width: 1.5 },
+      },
+    ],
+  };
 }
 
 /** Resolve titlePrefix (string or function-returning-string). Returns "X – " or "". */
@@ -400,9 +586,20 @@ function runCheckpointXs(config, trajectories) {
   return [...xs].sort((a, b) => a - b);
 }
 
+/** A trajectory's legend group: its stable key, not its display name —
+ *  names can repeat across trajectories, and Plotly merges same-group
+ *  entries (killing the tracegroupgap between them and tying their legend
+ *  toggles) — unless it names a `legendGroup` on purpose: trajectories
+ *  sharing one share a legend entry (the first's), toggle together and are
+ *  emphasized together (norprelude's two anneals on the same mixture). */
+function legendGroupOf(traj) {
+  return traj.legendGroup || traj.key || traj.name;
+}
+
 /** Append one plotted run to the trace lists: its CI band (into `traces`,
  *  which paints below all lines) when `cis` is non-null, and its line trace
- *  (into `lineTraces`). */
+ *  (into `lineTraces`) — without a legend entry of its own when an earlier
+ *  run of its legend group has one. */
 function pushRunTraces(traces, lineTraces, config, traj, { xs, ys, cis, name, color, lgroup, customdata }) {
   const emph = emphasisFor(traj);
   const hidden = document.getElementById("chart")?._legendHidden?.has(lgroup);
@@ -416,6 +613,7 @@ function pushRunTraces(traces, lineTraces, config, traj, { xs, ys, cis, name, co
   lineTraces.push({
     x: xs, y: ys, mode: traj.reference ? "lines" : "lines+markers", name,
     legendgroup: lgroup,
+    ...(lineTraces.some((t) => t.legendgroup === lgroup) && { showlegend: false }),
     ...(hidden && { visible: "legendonly" }),
     ...(traj.zorder != null && { zorder: traj.zorder }),
     line: { color, width: emph.baseW, ...(traj.reference && { dash: "dash" }) },
@@ -428,21 +626,27 @@ function pushRunTraces(traces, lineTraces, config, traj, { xs, ys, cis, name, co
 }
 
 /** Shared layout for the progress charts. */
-function progressLayout(config, trajectories, yRange, showlegend) {
+function progressLayout(config, trajectories, yRange, showlegend, scale) {
   const narrow = isNarrowProgress();
   const useHtmlLegend = !!config.legendColumns;
   const showPlotlyLegend = !useHtmlLegend && showlegend;
-  const xRange = tightXRange(config, trajectories);
-  document.getElementById("chart")?.classList.toggle(
+  const xRange = tightXRange(config, trajectories, scale);
+  const chartEl = document.getElementById("chart");
+  chartEl?.classList.toggle(
     "legend-card", !narrow && !useHtmlLegend && showPlotlyLegend);
+  const margin = narrow
+    ? { l: 46, r: 8, t: 8, b: showPlotlyLegend ? 90 : 50 }
+    : { l: 105, r: 4, t: 8, b: 50 };
+  const broken = scale.cut && xRange
+    ? brokenXAxis(scale, xRange, (chartEl?.clientWidth || 800) - margin.l - margin.r)
+    : null;
   return getPlotlyLayout({
-    margin: narrow
-      ? { l: 46, r: 8, t: 8, b: showPlotlyLegend ? 90 : 50 }
-      : { l: 105, r: 4, t: 8, b: 50 },
-    xaxis: { automargin: false, title: config.xAxisLabel, ...(xRange && { range: xRange }) },
+    margin,
+    xaxis: { automargin: false, title: config.xAxisLabel, ...(xRange && { range: xRange }), ...broken?.xaxis },
     yaxis: makeYAxis(yRange),
     showlegend: !!showPlotlyLegend,
     ...legendLayout(config, narrow),
+    ...(broken && { shapes: broken.shapes }),
   });
 }
 
@@ -530,7 +734,9 @@ function onProgressUnhover() {
   clearTimeout(unhoverTimer);
   unhoverTimer = setTimeout(() => {
     unhoverTimer = null;
-    setTraceEmphasis(null);
+    const chartEl = document.getElementById("chart");
+    if (chartEl) chartEl._pointHover = false;
+    setTraceEmphasis(chartEl ? restingEmphasis(chartEl) : null);
     hideTooltip();
   }, 0);
 }
@@ -551,6 +757,7 @@ function makeHoverHandler(config) {
         pt = { x: tr.x[j], y: tr.y[j], customdata: tr.customdata?.[j], data: tr, curveNumber: emphasized, pointNumber: j };
       }
     }
+    if (chartEl) chartEl._pointHover = true;
     setTraceEmphasis(pt.curveNumber);
     const fmt = scoreDecimals();
     const scoreStr = Number(pt.y).toFixed(fmt);
@@ -567,11 +774,12 @@ function makeHoverHandler(config) {
       body = "Score: " + scoreStr + ciStr;
     }
 
+    const xTokens = (chartEl?._xScale || IDENTITY_X_SCALE).toTokens(pt.x);
     const title = pt.data._reference
       ? pt.data.name
       : config.hoverXFormat
-        ? config.hoverXFormat(pt.x, pt.data.name)
-        : `${pt.data.name || ""} — ${pt.x}${config.xAxisLabel ? " " + config.xAxisLabel : ""}`;
+        ? config.hoverXFormat(xTokens, pt.data.name)
+        : `${pt.data.name || ""} — ${xTokens}${config.xAxisLabel ? " " + config.xAxisLabel : ""}`;
 
     showTooltip(data.event, title, body, "", "");
   };
@@ -583,6 +791,7 @@ function makeHoverHandler(config) {
 
 function renderAggregateProgress(config) {
   const trajectories = config.getTrajectories();
+  const scale = makeXScale(config, trajectories);
   const macro = isMacroSelection();
   const useCI = wantCI();
   const needAll = normNeedsAllValues();
@@ -643,7 +852,8 @@ function renderAggregateProgress(config) {
     const aggResults = refXs
       ? Array(refXs.length).fill(aggregateAt(traj, xValues[0], state.currentShot, useCI))
       : xValues.map((x) => aggregateAt(traj, x, state.currentShot, useCI));
-    const xs = refXs || xValues.map(config.xToTokens);
+    const tokenXs = refXs || xValues.map(config.xToTokens);
+    const xs = tokenXs.map(scale.toPlot);
     const ys = aggResults.map((r) => r ? r.score : null);
     const cis = useCI ? aggResults.map((r) => r ? r.ci : null) : null;
     collectFitValues(fitValues, ys, cis);
@@ -651,15 +861,12 @@ function renderAggregateProgress(config) {
       xs, ys, cis,
       name: traj.name,
       color: traj.color,
-      // Group by stable key, not display name — names can repeat across
-      // trajectories, and Plotly merges same-group entries (killing the
-      // tracegroupgap between them and tying their legend toggles).
-      lgroup: traj.key || traj.name,
+      lgroup: legendGroupOf(traj),
       customdata: aggResults.map((r) => r ? { count: r.count, ci: r.ci } : null),
     });
     if (config.onSeries && !traj.reference) {
       if (baseline == null) baseline = chanceBaseline(traj, state.currentShot);
-      series.push({ name: traj.name, key: traj.key || traj.name, xs, ys });
+      series.push({ name: traj.name, key: traj.key || traj.name, xs: tokenXs, ys });
     }
   }
   const bandCount = traces.length;
@@ -668,7 +875,8 @@ function renderAggregateProgress(config) {
   const yRange = config.yRangeFit
     ? computeFitRange(fitValues)
     : computeYRange(allYValues, !!config.yRangeSkipFirst, config.yMaxHeadroom || 0);
-  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1);
+  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1, scale);
+  setXScale(scale);
   renderProgressLegend(config, plottedTrajs, bandCount, traces);
   plotChart(traces, layout, config.plotlyConfig, makeHoverHandler(config), onProgressUnhover);
   if (config.onSeries) config.onSeries(series, baseline ?? 0);
@@ -677,6 +885,7 @@ function renderAggregateProgress(config) {
 function renderSingleProgress(config, benchmark) {
   if (!state.metricsSetup[benchmark]) return;
   const trajectories = config.getTrajectories();
+  const scale = makeXScale(config, trajectories);
   const metric = getEffectiveMetric(benchmark);
   const useCI = wantCI();
   const needAll = normNeedsAllValues();
@@ -707,7 +916,8 @@ function renderSingleProgress(config, benchmark) {
     const refXs = traj.reference ? runCheckpointXs(config, trajectories) : null;
     if (refXs) xValues = refXs.map(() => xValues[0]);
     const allRaw = refFor(traj, state.currentShot);
-    const xs = refXs || xValues.map(config.xToTokens);
+    const tokenXs = refXs || xValues.map(config.xToTokens);
+    const xs = tokenXs.map(scale.toPlot);
     const ys = xValues.map((x) => {
       const raw = getScore(traj.dataSource, x, benchmark, state.currentShot, metric);
       return raw == null ? null : applyNorm(raw, benchmark, allRaw, metric);
@@ -721,7 +931,7 @@ function renderSingleProgress(config, benchmark) {
       xs, ys, cis,
       name: traj.name,
       color: traj.color,
-      lgroup: traj.key || traj.name,
+      lgroup: legendGroupOf(traj),
       customdata: (cis || ys.map(() => null)).map((c) => c ? { ci: c } : null),
     });
     if (config.onSeries && !traj.reference) {
@@ -731,7 +941,7 @@ function renderSingleProgress(config, benchmark) {
         baseline = hasRandomBaseline(metric)
           ? applyNorm(taskRandomBaseline(benchmark, metric), benchmark, allRaw, metric) : 0;
       }
-      series.push({ name: traj.name, key: traj.key || traj.name, xs, ys });
+      series.push({ name: traj.name, key: traj.key || traj.name, xs: tokenXs, ys });
     }
   }
   const bandCount = traces.length;
@@ -742,7 +952,8 @@ function renderSingleProgress(config, benchmark) {
     : (state.currentNormalization !== "none" || tight || rawScale)
       ? computeYRange(allYVals, tight, config.yMaxHeadroom || 0, rawScale)
       : [0, computeYMax(allYVals)];
-  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1);
+  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1, scale);
+  setXScale(scale);
   renderProgressLegend(config, plottedTrajs, bandCount, traces);
   plotChart(traces, layout, config.plotlyConfig, makeHoverHandler(config), onProgressUnhover);
   if (config.onSeries) {

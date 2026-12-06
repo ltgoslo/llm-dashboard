@@ -224,18 +224,28 @@ NORPRELUDE_MAIN_DISPLAY_NAME = "Prelude 9B"
 # the first anneal checkpoints (955200) above.
 NORPRELUDE_ANNEAL_START_STEP = 953312
 # Anneal runs: the share of Scandinavian data in the annealing mixture.
+# `scand88` is the 88% mixture annealed from Prelude's final checkpoint
+# (10T tokens: the end of the cooldown plus Prelude Long's context
+# extension, iteration 1,196,860; its checkpoints are named by the total
+# iteration), ~2T tokens after the other anneals' branch point: the
+# dashboard cuts that gap out of the x-axis. It shares the name and colour
+# of the other 88% anneal (norA): runs of the same name share a legend
+# entry on the dashboard.
 NORPRELUDE_RUN_NAME_MAP = {
     "norA_minus-sqrt": "88% Scandinavian",
     "norB_minus-sqrt": "50% Scandinavian",
     "annealM1D1": "baseline m1d1 anneal",
+    "scand88_minus-sqrt": "88% Scandinavian",
 }
 NORPRELUDE_RUN_COLOR_MAP = {
     "norA_minus-sqrt": "#dc2626",   # red
     "norB_minus-sqrt": "#2563eb",   # blue
     "annealM1D1": "#9ca3af",        # light grey (the main line is grey)
+    "scand88_minus-sqrt": "#dc2626",   # red, as norA
 }
-# Runs drawn on their own instead of forking off the Prelude main line.
-NORPRELUDE_STANDALONE_RUNS = {"annealM1D1"}
+# Runs drawn on their own instead of forking off the Prelude main line
+# (the 10T anneal starts from a checkpoint the main line does not have).
+NORPRELUDE_STANDALONE_RUNS = {"annealM1D1", "scand88_minus-sqrt"}
 # Reference models, evaluated once (checkpoint dir without an `_i<N>`
 # suffix): drawn as a horizontal line across the chart.
 NORPRELUDE_REFERENCE_NAME_MAP = {

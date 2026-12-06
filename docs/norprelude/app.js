@@ -4,7 +4,8 @@
 // Same page as the Prelude dashboard (docs/prelude/app.js) minus the signal
 // measures: the main line is the last Prelude checkpoints before the anneal
 // and each anneal run is drawn as a side run forking off it (or on its own,
-// for the baseline anneal), with reference models as horizontal lines, like the
+// for the baseline anneal and the anneal from Prelude's final 10T-token
+// checkpoint, behind a cut in the x-axis), with reference models as horizontal lines, like the
 // NorOLMo ablations. Run names and colors come from data.json
 // (`run_display_names`, `run_colors`, set in build_data.py). The Prelude
 // line and the Scandinavian anneals exist once per WSM (warmup-stable-
@@ -16,7 +17,7 @@ import { isAggregateSelection } from "../shared/core.js";
 import { makePlotlyConfig } from "../shared/chart.js";
 import {
   buildTaskCheckboxes, bindModuleActionStopPropagation, attachControlTooltips, markAppReady,
-  populateFormulationOptions, updateVariantControlVisibility, applyTaskTypeMask,
+  populateFormulationOptions, updateVariantControlVisibility,
   VARIANT_CONTROL_TOOLTIPS,
 } from "../shared/ui.js";
 import { renderProgressChart, updateProgressTitle } from "../shared/progress.js";
@@ -33,7 +34,9 @@ let allShots = ["5"];
 
 const DEFAULT_SELECTION = "__all_macro__";
 // Defaults of this instance's selectors (the URL only records departures).
-const DEFAULTS = { classificationMetric: "likelihood_correct", promptAgg: "max", formulation: "max", accNorm: "max", normalization: "baseline" };
+// This instance has no task-type selector: the aggregates always cover
+// both the generative and the classification tasks.
+const DEFAULTS = { classificationMetric: "acc", promptAgg: "max", formulation: "max", accNorm: "norm", normalization: "baseline" };
 // The x-axis is measured from the iteration at which the anneals branch
 // off the Prelude main line (`anneal_start_step` in data.json, 953,312 —
 // between the last Prelude checkpoint and the first anneal checkpoint):
@@ -51,7 +54,6 @@ const plotlyConfig = makePlotlyConfig("norprelude-chart", () => ({
   shot: state.currentShot + "-shot",
   wsm_window: currentWindow,
   task_selection: state.currentTaskSelection,
-  task_type: state.taskTypeFilter,
   classification_metric: state.classificationMetric,
   decoding: state.currentDecoding,
   prompts: state.currentPromptAgg,
@@ -77,7 +79,8 @@ function sortedSteps(data) {
  *  line is prepended with the last main-line checkpoint at or before its
  *  first iteration (the last Prelude checkpoint before the anneal started),
  *  so the fork is drawn as a connected line rather than a gap; a run listed
- *  in `standalone_runs` (the baseline anneal) is drawn on its own. A
+ *  in `standalone_runs` (the baseline anneal, the anneal from the 10T
+ *  checkpoint) is drawn on its own. A
  *  reference model, evaluated once, becomes a trajectory flagged
  *  `reference` with a single pseudo-checkpoint, which progress.js draws as
  *  a horizontal line across the chart. */
@@ -109,9 +112,13 @@ function getTrajectories() {
       if (fork !== undefined && !(fork in data)) data = { [fork]: progress[fork], ...data };
     }
     const steps = sortedSteps(data);
+    const name = D.run_display_names?.[run] || run;
     trajectories.push({
-      name: D.run_display_names?.[run] || run,
+      name,
       key: run,
+      // Runs of the same name (the two 88% anneals, from 8T and from 10T
+      // tokens) share one legend entry and are highlighted together.
+      legendGroup: "run:" + name,
       color: D.run_colors?.[run] || RUN_COLORS[i % RUN_COLORS.length],
       dataSource: data,
       checkpoints: () => steps,
@@ -154,6 +161,9 @@ const chartConfig = {
   // the displayed shot on every render.
   yRangeFit: true,
   xRangeTight: true,
+  // The anneal from Prelude's final 10T-token checkpoint starts ~2T tokens
+  // after the other runs: that gap is cut out of the x-axis (progress.js).
+  xBreak: true,
   plotlyConfig,
   hoverXFormat: (xTokens, traceName) => {
     const iteration = originStep + Math.round(xTokens / tokensPerStep);
@@ -170,7 +180,7 @@ const chartConfig = {
 };
 
 // ─────────────────────────────────────────────────────────────
-// Variant controls (task type / classification metric / formulation / loglikelihood
+// Variant controls (classification metric / formulation / loglikelihood
 // normalization), error bands, shots
 // ─────────────────────────────────────────────────────────────
 
@@ -224,7 +234,6 @@ function bindVariantControls() {
       render();
     });
   };
-  bind("task-type-select", (v) => state.taskTypeFilter = v);
   bind("classification-metric-select", (v) => state.classificationMetric = v);
   bind("decoding-select", (v) => state.currentDecoding = v);
   bind("formulation-select", (v) => state.currentFormulation = v);
@@ -250,7 +259,6 @@ function syncVariantControlsFromState() {
     return select.value;
   };
   syncWindowButtons();
-  state.taskTypeFilter = setSelect("task-type-select", state.taskTypeFilter, "all");
   state.classificationMetric = setSelect("classification-metric-select", state.classificationMetric, DEFAULTS.classificationMetric);
   state.currentDecoding = setSelect("decoding-select", state.currentDecoding, "sampling");
   state.currentPromptAgg = setSelect("prompt-agg-select", state.currentPromptAgg, DEFAULTS.promptAgg);
@@ -272,7 +280,6 @@ function render() {
   // the render, and the title/description and loglikelihood-normalization
   // control follow it.
   updateVariantControlVisibility();
-  applyTaskTypeMask();
   urlState.save();
 }
 
@@ -294,21 +301,16 @@ function setupUrlState() {
     {
       key: "task",
       get: () => state.currentTaskSelection,
-      // Unknown values fall back to the default aggregate view instead of
-      // an empty chart; the former "aggregate by evaluation type" entries
-      // became the task-type selector.
+      // Unknown values (also the former "aggregate by evaluation type"
+      // entries, `__eval__…`) fall back to the default aggregate view
+      // instead of an empty chart.
       set: (v) => {
-        if (v.startsWith("__eval__")) {
-          state.taskTypeFilter = v.slice(8);
-          state.currentTaskSelection = DEFAULT_SELECTION;
-          return;
-        }
-        state.currentTaskSelection = (v === "__custom__" || v === "__custom_macro__"
-          || getBenchmarksForSelection(v).length > 0) ? v : DEFAULT_SELECTION;
+        const known = v === "__custom__" || v === "__custom_macro__"
+          || (!v.startsWith("__eval__") && getBenchmarksForSelection(v).length > 0);
+        state.currentTaskSelection = known ? v : DEFAULT_SELECTION;
       },
       default: DEFAULT_SELECTION,
     },
-    { key: "ttype", get: () => state.taskTypeFilter, set: (v) => state.taskTypeFilter = v, default: "all" },
     { key: "mmode", get: () => "", set: (v) => { if (LEGACY_METRIC_MODE[v]) state.classificationMetric = LEGACY_METRIC_MODE[v]; }, default: "" },
     { key: "cmetric", get: () => state.classificationMetric, set: (v) => state.classificationMetric = v, default: DEFAULTS.classificationMetric },
     { key: "dec", get: () => state.currentDecoding, set: (v) => state.currentDecoding = v, default: "sampling" },
