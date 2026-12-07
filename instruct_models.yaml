@@ -629,3 +629,27 @@ llama-3.2-1b-instruct:
   huggingface_url: https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct
   default: true
   color: "#0a8af8"
+
+munin-2.0-16k:
+  display_name: "Munin 120B-A12B Thinking"
+  category: multilingual
+  organization: DFM
+  parameters: 120.0
+  license: "NVIDIA Nemotron Open Model License"
+  fully_open: false
+  description: "Munin 2.0 from Danish Foundation Models: a Danish and English chat and reasoning model, post-trained (SFT, then RL) from NVIDIA Nemotron 3 Super 120B-A12B, a hybrid Mamba-2 and attention mixture of experts with 12B active parameters. It reasons before it answers, and the judge sees only the answer."
+  huggingface_url: https://huggingface.co/danish-foundation-models/munin-2.0
+  default: true
+  color: "#c60c30"
+
+dfm-mimir-v1.8-16k:
+  display_name: "Mimir 1.8B"
+  category: multilingual
+  organization: DFM
+  parameters: 1.8
+  license: "Apache 2.0"
+  fully_open: false
+  description: "Mimir v1.8 from Danish Foundation Models: a hierarchical recurrent language model (HRM-Text, with a PrefixLM objective) trained on the DFM15 mixture, which includes licensed Danish material. It answers without reasoning."
+  huggingface_url: https://huggingface.co/danish-foundation-models/DFM-Mimir-v1.8
+  default: true
+  color: "#c60c30"

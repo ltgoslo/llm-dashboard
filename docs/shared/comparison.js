@@ -19,7 +19,8 @@ import {
 import {
   makePlotlyConfig, getPlotlyLayout, plotChart,
   computeTickAngle, computeAnnotationFontSize, computeYRange,
-  makeYAxis, makeErrorY, Y_TICK_FONT, hexToRgb, holdBarAnimation, refreshBarHover,
+  makeYAxis, makeErrorY, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft,
+  hexToRgb, holdBarAnimation, refreshBarHover,
 } from "./chart.js";
 import {
   showTooltip, hideTooltip, populateMetricSelector, hideMetricSelector,
@@ -2689,7 +2690,8 @@ function scatterXAxis(xs = []) {
     type: "log",
     range: [Math.log10(lo), Math.log10(hi)],
     automargin: false,
-    title: { text: "Model size (B parameters)", font: { size: 13, color: "#535d6a" }, standoff: 12 },
+    tickfont: { ...X_TICK_FONT },
+    title: axisTitleSpec("Model size (B parameters)"),
     showgrid: true, gridcolor: "#e2e8ef",
     tickvals,
     ticktext: tickvals.map(formatModelSize),
@@ -3369,7 +3371,7 @@ function renderEmptyState(message) {
     xaxis: { visible: false },
     yaxis: { visible: false },
     showlegend: false,
-    margin: narrow ? { l: 8, r: 8, t: 8, b: 8 } : { l: 105, r: 4, t: 8, b: 100 },
+    margin: narrow ? { l: 8, r: 8, t: 16, b: 16 } : { l: 88, r: 0, t: 16, b: 16 },
     annotations: [{
       text: narrow ? message.replace(/ – /, " –<br>") : message,
       xref: "paper", yref: "paper", x: 0.5, y: 0.5,
@@ -3466,18 +3468,22 @@ function plotScatter(xs, ys, dirs, colors, cis, yRange, extras) {
   // taller plot, to spread the points out, but one that fits its screen.
   const narrow = useHorizontalBars();
   if (narrow) setChartHeight(Math.round(Math.min(560, Math.max(300, window.innerHeight * 0.68))));
-  const margin = { l: narrow ? 40 : 105, r: 20, t: 8, b: 60 };
+  const el = document.getElementById("chart");
+  const plotH = Math.max(1, (el?.clientHeight || 500) - 8 - 60);
+  const margin = {
+    l: measureYAxisMarginLeft(yRange, plotH, narrow ? { baseLeft: 4, minMargin: 40 } : { baseLeft: 88, minMargin: 105 }),
+    r: 20, t: 8, b: 60,
+  };
   const xaxis = scatterXAxis(xs);
   const yaxis = makeYAxis(yRange);
   if (narrow) {   // (light lines, as the phone's bars have)
     xaxis.gridcolor = yaxis.gridcolor = ROW_GRID_COLOR;
     yaxis.zerolinecolor = ROW_ZERO_COLOR;
   }
-  const el = document.getElementById("chart");
   const composite = buildScatterCompositeImages(dirs, xs, paperYs, colors, {
     disk: narrow ? SCATTER_DISK_PX_NARROW : SCATTER_DISK_PX,
     plotW: Math.max(1, (el?.clientWidth || 1200) - margin.l - margin.r),
-    plotH: Math.max(1, (el?.clientHeight || 500) - margin.t - margin.b),
+    plotH,
     xSpan: xaxis.range[1] - xaxis.range[0],
   });
   const layout = getPlotlyLayout({

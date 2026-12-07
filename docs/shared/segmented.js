@@ -1,13 +1,12 @@
-// Sliding thumb and hover tint of the segmented button groups
-// (.shot-toggle: the shot, error-band and WSM-window toggles). The group's
-// stylesheet draws a white thumb (::before) and a hover tint (::after) as
-// pseudo-elements positioned by custom properties; this module keeps the
-// thumb's on the active button, so it slides when another segment becomes
-// .active, and the tint's on the hovered or keyboard-focused one. The
-// buttons themselves and the code toggling their .active class are
-// untouched: a MutationObserver watches the class changes, a
-// ResizeObserver re-measures when the group's size changes (web font
-// arriving, viewport resize, the group becoming visible).
+// Sliding thumb of the segmented button groups (.shot-toggle: the shot,
+// error-band and WSM-window toggles). The group's stylesheet draws a white
+// thumb (::before) positioned by --thumb-left / --thumb-width; this module
+// keeps the thumb on the active button, so it slides when another segment
+// becomes .active, and toggles .segmented-hover when an inactive segment is
+// hovered or keyboard-focused. The buttons themselves and the code toggling
+// their .active class are untouched: a MutationObserver watches the class
+// changes, a ResizeObserver re-measures when the group's size changes (web
+// font arriving, viewport resize, the group becoming visible).
 
 export function enhanceSegmentedControls({ root = document } = {}) {
   for (const group of root.querySelectorAll(".shot-toggle")) enhanceSegmentedControl(group);
@@ -41,22 +40,13 @@ export function enhanceSegmentedControl(group) {
     if (width !== lastWidth) { lastWidth = width; group.style.setProperty("--thumb-width", `${width}px`); }
   };
 
-  // Hover tint (the track's ::after, see style.css): under the hovered or
-  // keyboard-focused button, unless that is the active one; hidden when
-  // the pointer leaves the group or focus moves on.
+  // Highlight the proud card when an inactive segment is hovered or
+  // keyboard-focused; cleared when the pointer leaves or focus moves on.
   // (The class is only touched when it changes: even a no-op classList
   // add/remove rewrites the attribute, which the MutationObserver below
   // would see and re-run this, without end.)
-  let lastHoverBtn = null;
   const showHover = (btn) => {
     const show = !!btn && !btn.classList.contains("active");
-    if (show && btn !== lastHoverBtn) {
-      lastHoverBtn = btn;
-      group.style.setProperty("--hover-left", `${btn.offsetLeft}px`);
-      group.style.setProperty("--hover-width", `${btn.offsetWidth}px`);
-    } else if (!show) {
-      lastHoverBtn = null;
-    }
     if (show !== group.classList.contains("segmented-hover")) {
       group.classList.toggle("segmented-hover", show);
     }

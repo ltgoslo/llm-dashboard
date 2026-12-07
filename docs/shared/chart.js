@@ -50,6 +50,44 @@ export function downloadJSON(data, filename) {
 
 /** The y-axis's tick labels. */
 export const Y_TICK_FONT = { size: 13.6, color: "#535d6a", weight: 500 };
+/** Numeric x-axis tick labels (scatter & progress charts). */
+export const X_TICK_FONT = { size: 13, color: "#535d6a", weight: 500 };
+
+/** Uniform Oslo Mist styling for axis titles across scatter & progress charts. */
+export function axisTitleSpec(text) {
+  return text ? { text, font: { size: 13, color: "#535d6a" }, standoff: 12 } : "";
+}
+
+let yMeasureCtx = null;
+/** Estimate the widest y-axis tick label for `yRange` on `plotHeightPx` and
+ *  return a left margin large enough that tick numbers sit flush with
+ *  `baseLeft` (88px = column left edge on desktop) instead of protruding left
+ *  when ticks grow to "100", "−1.5", or "0.45". Never shrinks below `minMargin`. */
+export function measureYAxisMarginLeft(yRange, plotHeightPx, { baseLeft = 88, minMargin = 105 } = {}) {
+  if (!Array.isArray(yRange) || !(yRange[1] > yRange[0])) return minMargin;
+  const [lo, hi] = yRange;
+  const nt = Math.min(9, Math.max(4, (plotHeightPx || 400) / 40)) + 1;
+  const rough = (hi - lo) / nt;
+  if (!(rough > 0)) return minMargin;
+  const base = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * base).find((s) => s >= rough * (1 - 1e-9)) || rough;
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const labels = [];
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9; k++) {
+    const v = +(k * step).toFixed(decimals + 2);
+    labels.push((v < 0 ? "\u2212" : "") + String(+Math.abs(v).toFixed(decimals)));
+  }
+  if (!labels.length) return minMargin;
+  let maxW = 0;
+  try {
+    if (!yMeasureCtx) yMeasureCtx = document.createElement("canvas").getContext("2d");
+    yMeasureCtx.font = `${Y_TICK_FONT.weight} ${Y_TICK_FONT.size}px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
+    for (const s of labels) maxW = Math.max(maxW, yMeasureCtx.measureText(s).width);
+  } catch (_) {
+    for (const s of labels) maxW = Math.max(maxW, s.length * Y_TICK_FONT.size * 0.58);
+  }
+  return Math.max(minMargin, baseLeft + Math.ceil(maxW) + 2);
+}
 
 /** A number as an export gives it: at most 4 decimals (an integer, a token
  *  count, as it is). */
@@ -166,9 +204,9 @@ export function makePlotlyConfig(filenamePrefix, getJsonMetadata) {
 /** Standard Plotly layout with sensible defaults; merge with overrides. */
 export function getPlotlyLayout(overrides) {
   const result = Object.assign({
-    // Mirror the page's --font-sans (see shared/style.css) so chart text
-    // matches the rest of the dashboard.
-    font: { family: "'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif", size: 13 },
+    // Mirror the page's --font-sans & --fg (see shared/style.css) so chart text
+    // matches the rest of the dashboard instead of Plotly's warm #444 default.
+    font: { family: "'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif", size: 13, color: "#161c24" },
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
     margin: { l: 60, r: 20, t: 50, b: 80 },
@@ -1594,7 +1632,7 @@ export function computeTickAngle(labels, slotPx = null) {
   try {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
-    ctx.font = fontSize + "px Inter, system-ui, sans-serif";
+    ctx.font = fontSize + "px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif";
     labelWidth = Math.max(...labels.map((l) => ctx.measureText(l).width));
   } catch (_) {
     labelWidth = Math.max(...labels.map((l) => l.length)) * fontSize * 0.55;

@@ -40,6 +40,7 @@ import {
 import {
   getPlotlyLayout, plotChart,
   makeBandTrace, computeYRange, computeYMax, computeFitRange, makeYAxis,
+  X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft,
 } from "./chart.js";
 import {
   showTooltip, hideTooltip,
@@ -634,15 +635,26 @@ function progressLayout(config, trajectories, yRange, showlegend, scale) {
   const chartEl = document.getElementById("chart");
   chartEl?.classList.toggle(
     "legend-card", !narrow && !useHtmlLegend && showPlotlyLegend);
-  const margin = narrow
-    ? { l: 46, r: 8, t: 8, b: showPlotlyLegend ? 90 : 50 }
-    : { l: 105, r: 4, t: 8, b: 50 };
+  const marginB = narrow && showPlotlyLegend ? 90 : 50;
+  const plotH = Math.max(120, (chartEl?.clientHeight || 500) - 8 - marginB);
+  const margin = {
+    l: measureYAxisMarginLeft(yRange, plotH, narrow ? { baseLeft: 4, minMargin: 46 } : { baseLeft: 88, minMargin: 105 }),
+    r: narrow ? 8 : 4,
+    t: 8,
+    b: marginB,
+  };
   const broken = scale.cut && xRange
     ? brokenXAxis(scale, xRange, (chartEl?.clientWidth || 800) - margin.l - margin.r)
     : null;
   return getPlotlyLayout({
     margin,
-    xaxis: { automargin: false, title: config.xAxisLabel, ...(xRange && { range: xRange }), ...broken?.xaxis },
+    xaxis: {
+      automargin: false,
+      tickfont: { ...X_TICK_FONT },
+      title: axisTitleSpec(config.xAxisLabel ? capitalize(config.xAxisLabel) : ""),
+      ...(xRange && { range: xRange }),
+      ...broken?.xaxis,
+    },
     yaxis: makeYAxis(yRange),
     showlegend: !!showPlotlyLegend,
     ...legendLayout(config, narrow),
