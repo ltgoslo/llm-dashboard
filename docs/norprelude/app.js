@@ -2,15 +2,17 @@
 // on Scandinavian data mixtures, evaluated on NorEval 1.2.
 //
 // Same page as the Prelude dashboard (docs/prelude/app.js) minus the signal
-// measures: the main line is the last Prelude checkpoints before the anneal
-// and each anneal run is drawn as a side run forking off it (or on its own,
-// for the baseline anneal and the anneal from Prelude's final 10T-token
-// checkpoint, behind a cut in the x-axis), with reference models as horizontal lines, like the
-// NorOLMo ablations. Run names and colors come from data.json
-// (`run_display_names`, `run_colors`, set in build_data.py). The Prelude
-// line and the Scandinavian anneals exist once per WSM (warmup-stable-
-// merge) window; the "WSM window" selector picks which window's models
-// are shown (`windows`, `run_windows`, `window_main_runs` in data.json).
+// measures and its main line: the merged Prelude checkpoints before the
+// anneal are not drawn, each run is drawn from its own first checkpoint,
+// with reference models as horizontal lines, like the NorOLMo ablations.
+// Prelude's own 2T-token anneal is drawn as "Prelude 9B", Prelude Long
+// (its long-context extension, which the 10T-token anneal starts from) as
+// a star of its own; the x-axis squeezes the stretch only Prelude's anneal
+// covers. Run names, colors and order come from data.json
+// (`run_display_names`, `run_colors`, `run_order`, set in build_data.py).
+// The Scandinavian anneals exist once per WSM (warmup-stable-merge)
+// window; the "WSM window" selector picks which window's models are shown
+// (`windows`, `run_windows` in data.json).
 
 import { state } from "../shared/state.js";
 import { isAggregateSelection } from "../shared/core.js";
@@ -46,7 +48,8 @@ let originStep = 0;
 // init() to the data's default. Runs without a window (the baseline
 // anneal) and the reference models show under every window.
 let currentWindow = null;
-const MAIN_COLOR = "#6b7280";                                          // grey
+// connectFrom value of the runs that start from the branch point.
+const ORIGIN_KEY = "origin";
 const RUN_COLORS = ["#dc2626", "#2563eb", "#f97316", "#9333ea", "#0d9488"];  // fallback when data.json names no color
 const REFERENCE_COLOR = "#111827";                                     // fallback for reference models
 
@@ -74,44 +77,36 @@ function sortedSteps(data) {
   return Object.keys(data || {}).map(Number).sort((a, b) => a - b);
 }
 
-/** The main line first, then each run (checkpoint dirs named
- *  `<run>_i<N>`), then the reference models. A run forking off the main
- *  line is prepended with the last main-line checkpoint at or before its
- *  first iteration (the last Prelude checkpoint before the anneal started),
- *  so the fork is drawn as a connected line rather than a gap; a run listed
- *  in `standalone_runs` (the baseline anneal, the anneal from the 10T
- *  checkpoint) is drawn on its own. A
- *  reference model, evaluated once, becomes a trajectory flagged
- *  `reference` with a single pseudo-checkpoint, which progress.js draws as
- *  a horizontal line across the chart. */
+/** Each run (checkpoint dirs named `<run>_i<N>`) in data.json's
+ *  `run_order` (Prelude's own first, then the anneals), each from its own
+ *  first checkpoint, then the reference models. The merged Prelude
+ *  checkpoints before the anneal (data.json `progress`, and per WSM window
+ *  the run in `window_main_runs`) are not drawn (owner, 2026-12-09), and
+ *  so the anneals do not fork off them. A run of a single checkpoint
+ *  (Prelude Long) is a model rather than a trajectory: a star, without a
+ *  line, of its own in the legend. A run listed in `run_parents` is
+ *  joined to the run it starts from by a light-grey line (progress.js
+ *  pushConnectors), any other to the branch point at 0 tokens (an
+ *  invisible point, its score extrapolated from Prelude's anneal:
+ *  chartConfig.originPoint). A reference model, evaluated once,
+ *  becomes a trajectory flagged `reference` with a single
+ *  pseudo-checkpoint, which progress.js draws as a horizontal line across
+ *  the chart. */
 function getTrajectories() {
   const D = state.DATA;
   const runs = D.runs || {};
-  // The main line of the shown window: `progress` for the default window,
-  // else the run data.json names for it (falling back to `progress`).
-  const windowMain = currentWindow !== (D.default_window ?? null) ? D.window_main_runs?.[currentWindow] : undefined;
-  const progress = (windowMain && runs[windowMain]) || D.progress;
-  const mainSteps = sortedSteps(progress);
-  const trajectories = [{
-    name: D.main_display_name || "Prelude 9B", key: "main", color: MAIN_COLOR,
-    dataSource: progress, checkpoints: () => mainSteps, zorder: 1,
-  }];
   const runWindows = D.run_windows || {};
   const windowMains = new Set(Object.values(D.window_main_runs || {}));
   const shown = (run) => !windowMains.has(run)
     && (runWindows[run] == null || runWindows[run] === currentWindow);
-  const standalone = new Set(D.standalone_runs || []);
-  // Forking runs before standalone ones, alphabetically within each group.
-  const runOrder = (a, b) => (standalone.has(a) - standalone.has(b)) || a.localeCompare(b);
-  Object.keys(runs).filter(shown).sort(runOrder).forEach((run, i) => {
-    let data = runs[run];
-    const first = sortedSteps(data)[0];
-    if (first === undefined) return;
-    if (!standalone.has(run)) {
-      const fork = mainSteps.filter((s) => s <= first).pop();
-      if (fork !== undefined && !(fork in data)) data = { [fork]: progress[fork], ...data };
-    }
+  const context = new Set(D.context_runs || []);
+  const parents = D.run_parents || {};
+  const order = D.run_order || Object.keys(runs).sort();
+  const trajectories = [];
+  order.filter((run) => runs[run] && shown(run)).forEach((run, i) => {
+    const data = runs[run];
     const steps = sortedSteps(data);
+    if (!steps.length) return;
     const name = D.run_display_names?.[run] || run;
     trajectories.push({
       name,
@@ -119,6 +114,14 @@ function getTrajectories() {
       // Runs of the same name (the two 88% anneals, from 8T and from 10T
       // tokens) share one legend entry and are highlighted together.
       legendGroup: "run:" + name,
+      // Prelude's own anneal does not set the x-axis scale: the stretch
+      // only it covers is squeezed (progress.js makeXScale).
+      context: context.has(run),
+      ...(steps.length === 1 && { markersOnly: true, emphasized: true }),
+      // Joined by a light-grey line to the run it starts from (Prelude's
+      // anneal → Prelude Long → the 10T anneal), else to the branch point
+      // (chartConfig.originPoint).
+      connectFrom: parents[run] ?? ORIGIN_KEY,
       color: D.run_colors?.[run] || RUN_COLORS[i % RUN_COLORS.length],
       dataSource: data,
       checkpoints: () => steps,
@@ -162,20 +165,27 @@ const chartConfig = {
   yRangeFit: true,
   xRangeTight: true,
   // The anneal from Prelude's final 10T-token checkpoint starts ~2T tokens
-  // after the other runs: that gap is cut out of the x-axis (progress.js).
-  xBreak: true,
+  // after the other anneals' last checkpoints; only Prelude's own anneal
+  // covers that stretch, which is drawn 16× compressed (progress.js).
+  xSqueeze: 16,
+  // The runs start from the branch point (0 tokens): an invisible point
+  // there, its score extrapolated from the start of Prelude's own anneal,
+  // joined to each run's first point by a light-grey line.
+  originPoint: { key: ORIGIN_KEY, x: 0, from: "prelude-base_stage2" },
+  // No zooming or panning (owner, 2026-12-09): the squeezed axis's ticks
+  // are placed for the whole range.
+  lockAxes: true,
   plotlyConfig,
   hoverXFormat: (xTokens, traceName) => {
     const iteration = originStep + Math.round(xTokens / tokensPerStep);
     return `${traceName} — ${formatTokens(xTokens)} tokens (iteration ${iteration.toLocaleString()})`;
   },
   titlePrefix: "NorPrelude",
-  // The runs rise from bottom-left to top-right while the baseline anneal
-  // and the reference line occupy the lower right, so the legend goes
-  // top-left (as on multisynt).
-  legendPosition: "top-left",
-  // z-score / min-max reference the checkpoints of the main line and the
-  // side runs together, so a run forked off the main line stays comparable.
+  // The legend goes to the corner where it covers the least of the plot
+  // (bottom-right when that is as good; owner, 2026-12-09).
+  legendPosition: "auto",
+  // z-score / min-max reference the checkpoints of all runs together, so
+  // the runs stay comparable.
   normAcrossTrajectories: true,
 };
 

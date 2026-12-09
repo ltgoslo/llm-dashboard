@@ -1124,6 +1124,9 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   rx: var(--control-radius-base);
   ry: var(--control-radius-base);
   filter: drop-shadow(0 3px 7px rgba(var(--shadow-rgb), 0.18));
+  /* A 1px border, whatever the border width Plotly lays out: that width is
+     the card's padding (LEGEND_PAD in progress.js). Plotly sets it inline. */
+  stroke-width: 1px !important;
 }
 
 /* Allow the bar/logo hover effects to extend past the plot edges instead of

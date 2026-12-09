@@ -48,14 +48,20 @@ export function downloadJSON(data, filename) {
   URL.revokeObjectURL(url);
 }
 
+/** Gridlines, on both axes. */
+export const GRID_COLOR = "#e2e8ef";
+
 /** The y-axis's tick labels. */
 export const Y_TICK_FONT = { size: 13.6, color: "#535d6a", weight: 500 };
 /** Numeric x-axis tick labels (scatter & progress charts). */
 export const X_TICK_FONT = { size: 13, color: "#535d6a", weight: 500 };
 
+/** Axis titles, and other captions on the plot (progress.js's squeeze). */
+export const AXIS_TITLE_FONT = { size: 13, color: "#535d6a" };
+
 /** Uniform Oslo Mist styling for axis titles across scatter & progress charts. */
 export function axisTitleSpec(text) {
-  return text ? { text, font: { size: 13, color: "#535d6a" }, standoff: 12 } : "";
+  return text ? { text, font: { ...AXIS_TITLE_FONT }, standoff: 12 } : "";
 }
 
 let yMeasureCtx = null;
@@ -128,7 +134,8 @@ export function exportChartDataAsJSON(gd, metadata, filename) {
   }
   out.settings = settings;
   const shown = (t) => t.visible !== false && t.visible !== "legendonly";
-  const lines = gd.data.filter((t) => t.fill !== "toself" && shown(t));
+  // Not the lines joining progress runs (progress.js pushConnectors).
+  const lines = gd.data.filter((t) => t.fill !== "toself" && !t._connector && shown(t));
   const bands = gd.data.filter((t) => t.fill === "toself" && shown(t));
   const ci = (y, hi, lo) => (y == null || hi == null ? undefined : [exportNumber(y - (lo ?? hi)), exportNumber(y + hi)]);
   const labelled = lines.filter((t) => Array.isArray(t.customdata) && t.customdata.some((d) => d?.label != null));
@@ -152,15 +159,17 @@ export function exportChartDataAsJSON(gd, metadata, filename) {
     }
   } else {
     out.series = lines.map((t) => {
-      // A line's band (its legend group's): its upper edge, then its lower
-      // edge backwards, over the same xs.
-      const band = bands.find((b) => b.legendgroup != null && b.legendgroup === t.legendgroup);
+      // A line's band (the one it names, else its legend group's): its
+      // upper edge, then its lower edge backwards, over the same xs.
+      const band = t._band
+        ? bands.find((b) => b === t._band)
+        : bands.find((b) => b.legendgroup != null && b.legendgroup === t.legendgroup);
       const bandAt = new Map();
       if (band) {
         const n = band.x.length / 2;
         for (let i = 0; i < n; i++) bandAt.set(band.x[i], [band.y[2 * n - 1 - i], band.y[i]]);
       }
-      // A progress chart with a broken x-axis plots x past the cut shifted
+      // A progress chart with a squeezed x-axis plots x off the token count
       // (progress.js makeXScale): export the token count.
       const toX = gd._xScale?.toTokens || ((xv) => xv);
       const points = [];
@@ -213,7 +222,7 @@ export function getPlotlyLayout(overrides) {
     autosize: true,
     hovermode: "closest",
   }, overrides);
-  const axisDefaults = { showline: false, zeroline: false, gridcolor: "#e2e8ef" };
+  const axisDefaults = { showline: false, zeroline: false, gridcolor: GRID_COLOR };
   result.xaxis = Object.assign({ automargin: true }, axisDefaults, result.xaxis);
   // Y-axis tick labels match .control-group label styling in shared/style.css:
   // 0.85rem (≈13.6px), weight 500, --fg-muted colour (#535d6a).
@@ -226,7 +235,7 @@ export function getPlotlyLayout(overrides) {
 export function makeYAxis(range) {
   return {
     title: "", range,
-    showgrid: true, gridcolor: "#e2e8ef", zerolinecolor: "#cbd4df", automargin: false, ticks: "", ticklen: 0,
+    showgrid: true, gridcolor: GRID_COLOR, zerolinecolor: "#cbd4df", automargin: false, ticks: "", ticklen: 0,
     zeroline: state.currentNormalization === "zscore",
   };
 }
@@ -1442,7 +1451,8 @@ function buildBarAnimDrivers(chartEl, traces, barIndices, horizontal, vk, errKey
  *  animate from y=0 to their target values via lightweight SVG transforms
  *  (debounced). Horizontal bars (orientation "h", the comparison pages on narrow
  *  screens) grow along x instead and skip the column hover effects, which assume
- *  vertical bars (touch screens don't hover anyway). */
+ *  vertical bars (touch screens don't hover anyway). Returns Plotly's draw
+ *  promise. */
 export function plotChart(traces, layout, config, onHover, onUnhover) {
   const now = Date.now();
   const barIndices = [];
@@ -1543,7 +1553,7 @@ export function plotChart(traces, layout, config, onHover, onUnhover) {
       applyLegendTitleGap(chartEl);
       if (barIndices.length && !horizontal) captureNaturalRects(chartEl);
     });
-    return;
+    return draw;
   }
 
   const errKey = "error_" + vk;
@@ -1612,6 +1622,7 @@ export function plotChart(traces, layout, config, onHover, onUnhover) {
   // Start interpolating on the next frame (the initial scale=0 state is
   // already applied synchronously above so frame 0 paints cleanly).
   requestAnimationFrame(tick);
+  return draw;
 }
 
 // ─────────────────────────────────────────────────────────────

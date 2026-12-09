@@ -203,16 +203,17 @@ PRELUDE_RUN_NAME_MAP = {
 # NorPrelude: Prelude checkpoints annealed on Scandinavian data mixtures,
 # evaluated on NorEval 1.2. Checkpoint dirs are `<run>_i<iteration>`; the
 # `prelude_*` run is the main line (the last Prelude checkpoints before the
-# anneal) and every other run is drawn as a side run forking off it. The
-# iteration counter continues Prelude's, so tokens use Prelude's batch.
+# anneal; WSM-merged models, which the dashboard does not draw: owner,
+# 2026-12-09) and every other run is a run of its own. The iteration
+# counter continues Prelude's, so tokens use Prelude's batch.
 # The Prelude main line and the Scandinavian anneals are WSM models
 # (warmup-stable-merge: the checkpoints within a trailing window of W
 # billion training tokens merged into the evaluated model), one run per
 # window: `<family>_wsm<W>_<rest>`, e.g. `norA_wsm20_minus-sqrt` is the
 # `norA_minus-sqrt` family under a 20B-token window. The dashboard's "WSM
 # window" selector switches between the windows (default below); runs
-# without a window (the baseline anneal) show under every window. Names,
-# colors and the standalone flag below are keyed by family.
+# without a window (Prelude's own anneal and Prelude Long) show under
+# every window. Names, colors and the run order below are keyed by family.
 NORPRELUDE_WINDOW_RE = re.compile(r"^(?P<prefix>.+?)_wsm(?P<window>\d+)(?P<suffix>.*)$")
 NORPRELUDE_DEFAULT_WINDOW = "100"
 NORPRELUDE_WINDOW_DISPLAY_NAME = "{}B tokens"
@@ -223,29 +224,53 @@ NORPRELUDE_MAIN_DISPLAY_NAME = "Prelude 9B"
 # last Prelude checkpoint before it (952800) sits slightly below zero and
 # the first anneal checkpoints (955200) above.
 NORPRELUDE_ANNEAL_START_STEP = 953312
-# Anneal runs: the share of Scandinavian data in the annealing mixture.
-# `scand88` is the 88% mixture annealed from Prelude's final checkpoint
-# (10T tokens: the end of the cooldown plus Prelude Long's context
-# extension, iteration 1,196,860; its checkpoints are named by the total
-# iteration), ~2T tokens after the other anneals' branch point: the
-# dashboard cuts that gap out of the x-axis. It shares the name and colour
-# of the other 88% anneal (norA): runs of the same name share a legend
-# entry on the dashboard.
+# Runs, in the dashboard's order (and so its legend's): first Prelude's
+# own, then the anneals; the share of Scandinavian data in the annealing
+# mixture names them.
+# `prelude-base_stage2` is Prelude's own ~2T-token anneal (its cooldown,
+# dirs `prelude-base_stage2-step_<N>`, from the same branch point):
+# "Prelude 9B", in the main line's grey. Prelude Long is the long-context
+# model made from its last checkpoint (4,767 more iterations; see
+# NORPRELUDE_CHECKPOINT_ALIASES), a run of its own: a single model, kept
+# apart from Prelude's anneal and the anneal started from it.
+# `scand88` is the 88% mixture annealed from Prelude Long (10T tokens,
+# iteration 1,196,860; its checkpoints are named by the total iteration)
+# and shares the name and colour of the other 88% anneal (norA): runs of
+# the same name share a legend entry on the dashboard.
 NORPRELUDE_RUN_NAME_MAP = {
+    "prelude-base_stage2": NORPRELUDE_MAIN_DISPLAY_NAME,
+    "prelude-base_long-context": "Prelude 9B Long",
     "norA_minus-sqrt": "88% Scandinavian",
     "norB_minus-sqrt": "50% Scandinavian",
-    "annealM1D1": "baseline m1d1 anneal",
     "scand88_minus-sqrt": "88% Scandinavian",
 }
 NORPRELUDE_RUN_COLOR_MAP = {
+    "prelude-base_stage2": "#6b7280",        # grey, as the main line
+    "prelude-base_long-context": "#374151",  # dark grey
     "norA_minus-sqrt": "#dc2626",   # red
     "norB_minus-sqrt": "#2563eb",   # blue
-    "annealM1D1": "#9ca3af",        # light grey (the main line is grey)
     "scand88_minus-sqrt": "#dc2626",   # red, as norA
 }
-# Runs drawn on their own instead of forking off the Prelude main line
-# (the 10T anneal starts from a checkpoint the main line does not have).
-NORPRELUDE_STANDALONE_RUNS = {"annealM1D1", "scand88_minus-sqrt"}
+# Checkpoint dirs named otherwise: (run, iteration). Prelude Long, the
+# model the 10T anneal starts from (1,192,093, the last iteration of
+# Prelude's anneal, + 4,767 context-extension iterations).
+NORPRELUDE_CHECKPOINT_ALIASES = {
+    "prelude-base_main_long-context": ("prelude-base_long-context", 1196860),
+}
+# The run a run starts from (family → run id): the dashboard joins the
+# two with a light-grey line, from the parent's last checkpoint to the
+# run's first (Prelude's anneal → Prelude Long → the 10T anneal).
+NORPRELUDE_RUN_PARENTS = {
+    "prelude-base_long-context": "prelude-base_stage2",
+    "scand88_minus-sqrt": "prelude-base_long-context",
+}
+# Runs shown for context that do not set the x-axis scale, the anneal that
+# is not Norwegian-centric (Prelude's own): the stretch only it covers
+# (from the 8T anneals' end to Prelude Long) is squeezed on the dashboard.
+NORPRELUDE_CONTEXT_RUNS = {"prelude-base_stage2"}
+# Runs left out of the dashboard (owner, 2026-12-09): the baseline m1d1
+# anneal (the data stays in data/norprelude/progress).
+NORPRELUDE_EXCLUDED_RUNS = {"annealM1D1"}
 # Reference models, evaluated once (checkpoint dir without an `_i<N>`
 # suffix): drawn as a horizontal line across the chart.
 NORPRELUDE_REFERENCE_NAME_MAP = {
@@ -1984,7 +2009,8 @@ def build_prelude_data(setup):
     )
 
 
-NORPRELUDE_CKPT_RE = re.compile(r"^(?P<run>.+?)_i(?P<step>\d+)$")
+# `<run>_i<N>`, or `<run>-step_<N>` (Prelude's own anneal).
+NORPRELUDE_CKPT_RE = re.compile(r"^(?P<run>.+?)(?:_i|-step_)(?P<step>\d+)$")
 
 
 def norprelude_run_family(run):
@@ -1999,8 +2025,11 @@ def norprelude_run_family(run):
 def build_norprelude_data(setup):
     """Walk data/norprelude/progress/ (checkpoint dirs `<run>_i<N>`; the
     main-family run of the default WSM window is the main line, see
-    NORPRELUDE_MAIN_FAMILY) and build the norprelude data.json."""
+    NORPRELUDE_MAIN_FAMILY, kept in the data though not drawn) and build
+    the norprelude data.json."""
     def parse(name):
+        if name in NORPRELUDE_CHECKPOINT_ALIASES:
+            return NORPRELUDE_CHECKPOINT_ALIASES[name]
         m = NORPRELUDE_CKPT_RE.match(name)
         if not m:
             return name, None   # no iteration: a reference model
@@ -2014,14 +2043,26 @@ def build_norprelude_data(setup):
         reference_names=NORPRELUDE_REFERENCE_NAME_MAP,
     )
     families = {r: norprelude_run_family(r) for r in data["runs"]}
+    for r, (f, _) in list(families.items()):
+        if f in NORPRELUDE_EXCLUDED_RUNS:
+            del data["runs"][r], families[r]
     data["main_display_name"] = NORPRELUDE_MAIN_DISPLAY_NAME
     data["anneal_start_step"] = NORPRELUDE_ANNEAL_START_STEP
     data["run_display_names"] = {
         r: NORPRELUDE_RUN_NAME_MAP.get(f, f.replace("_", " ")) for r, (f, _) in families.items()
     }
     data["run_colors"] = {r: NORPRELUDE_RUN_COLOR_MAP.get(f, "") for r, (f, _) in families.items()}
-    data["standalone_runs"] = sorted(
-        r for r, (f, _) in families.items() if f in NORPRELUDE_STANDALONE_RUNS
+    order = list(NORPRELUDE_RUN_NAME_MAP)
+    data["run_order"] = sorted(
+        data["runs"],
+        key=lambda r: (order.index(families[r][0]) if families[r][0] in order else len(order), r),
+    )
+    data["run_parents"] = {
+        r: NORPRELUDE_RUN_PARENTS[f] for r, (f, _) in families.items()
+        if NORPRELUDE_RUN_PARENTS.get(f) in data["runs"]
+    }
+    data["context_runs"] = sorted(
+        r for r, (f, _) in families.items() if f in NORPRELUDE_CONTEXT_RUNS
     )
     # WSM windows, shortest first (the order of the selector's buttons; the
     # default window need not come first). The default window's main line
