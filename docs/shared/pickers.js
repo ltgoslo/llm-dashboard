@@ -94,20 +94,18 @@ export function initChartJump() {
 // ─────────────────────────────────────────────────────────────
 // A card with a task's or model's details next to its row or chip: opened
 // by hovering it with a mouse (and kept open while the pointer is on the
-// card, so its link can be clicked), by a long press on a touch screen,
-// which then doesn't toggle the item, or by moving the keyboard focus onto
-// it. A tap elsewhere, Escape, scrolling or resizing closes it.
+// card, so its link can be clicked) or by moving the keyboard focus onto
+// it. Never by touch: on a phone or tablet the pickers have no cards. A
+// click elsewhere, Escape, scrolling or resizing closes it.
 
 const OPEN_DELAY_MS = 450;   // hover before the card opens
 const CLOSE_DELAY_MS = 250;  // grace period to move the pointer onto the card
-const LONG_PRESS_MS = 500;
 
 let card = null;
 let cardAnchor = null;
 let openTimer = null;
 let closeTimer = null;
 let lastClosed = 0;
-let suppressClick = false;
 
 function ensureCard() {
   if (card) return card;
@@ -233,39 +231,7 @@ export function attachInfoCard(el, contentFn) {
     if (cardAnchor === el) scheduleClose();
   });
 
-  // Long press on a touch screen.
-  let pressTimer = null, touchPress = false, x0 = 0, y0 = 0;
-  const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
-  el.addEventListener("pointerdown", (e) => {
-    touchPress = e.pointerType !== "mouse";
-    // A long press may end without a click (iOS): don't let its flag eat
-    // the next tap.
-    suppressClick = false;
-    cancelPress();
-    if (!touchPress) return;
-    x0 = e.clientX; y0 = e.clientY;
-    pressTimer = setTimeout(() => {
-      pressTimer = null;
-      suppressClick = true;
-      showInfoCard(el, contentFn);
-    }, LONG_PRESS_MS);
-  });
-  el.addEventListener("pointermove", (e) => {
-    if (pressTimer && Math.hypot(e.clientX - x0, e.clientY - y0) > 8) cancelPress();
-  });
-  el.addEventListener("pointerup", cancelPress);
-  el.addEventListener("pointercancel", cancelPress);
-  // The click that ends a long press only opened the card.
-  el.addEventListener("click", (e) => {
-    if (!suppressClick) return;
-    suppressClick = false;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }, true);
-  // No context menu (or text selection) for a long press.
-  el.addEventListener("contextmenu", (e) => { if (touchPress) e.preventDefault(); });
-
-  // Keyboard focus (not the focus a click gives).
+  // Keyboard focus (not the focus a click or tap gives).
   el.addEventListener("focusin", (e) => {
     if (!e.target.matches(":focus-visible")) return;
     clearTimeout(openTimer);

@@ -222,14 +222,14 @@ function buildRanking(d, onModel) {
   return { sec, list };
 }
 
-/** The task's source dataset: "Source dataset: hf.co/… ↗" (under its
+/** The task's source dataset: "Source dataset: hf.co/…" (under its
  *  description). */
 function buildSource(link) {
   const a = el("a", "md-link");
   a.href = link.href;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
-  a.append(el("span", "link-text", link.text), "\u00a0", el("span", "md-link-arrow", "↗"));
+  a.append(el("span", "link-text", link.text));
   const source = el("p", "tv-source");
   source.append("Source dataset: ", a);
   return source;

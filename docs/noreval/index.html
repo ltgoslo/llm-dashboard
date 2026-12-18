@@ -25,7 +25,7 @@
             <header class="dashboard-header">
                 <div class="header-titles">
                     <details class="about-inline">
-                        <summary><h1>NorEval 1.1 Base Dashboard</h1><span class="about-hint"> – click here for more information</span></summary>
+                        <summary><h1>NorEval 1.1 Base Dashboard</h1><span class="about-hint"> – about this dashboard</span></summary>
                         <div class="about-content">
                             <div class="about-section">
                                 <h2>About NorEval</h2>
@@ -53,7 +53,7 @@
                                 <h3>Confidence intervals</h3>
                                 <p>Error bars are <strong>asymmetric 95% CIs</strong> for the score under the selected prompt aggregation (max by default).</p>
 
-                                <p><strong>For max.</strong> The interval combines per-prompt sampling noise with the uncertainty over <em>which</em> prompt is best. The lower bound has a <a href="https://en.wikipedia.org/wiki/Bonferroni_correction">Bonferroni</a> correction across the $k$ prompts; the upper bound does not. CIs are therefore wider below the bar than above.</p>
+                                <p><strong>For max.</strong> The interval combines per-prompt sampling noise with the uncertainty over which prompt is best. The lower bound has a <a href="https://en.wikipedia.org/wiki/Bonferroni_correction">Bonferroni</a> correction across the $k$ prompts; the upper bound does not. CIs are therefore wider below the bar than above.</p>
                                 <p class="about-formula">$$L = \max_i \ell\!\left(c_i,\, n_i,\, \tfrac{\alpha}{2k}\right), \qquad U = \max_i u\!\left(c_i,\, n_i,\, \tfrac{\alpha}{2}\right)$$</p>
                                 <p>Per-prompt bounds $\ell$ and $u$ are exact <a href="https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Clopper%E2%80%93Pearson_interval">Clopper&ndash;Pearson</a> binomial quantiles for accuracy and exact-match metrics; for corpus-level metrics (BLEU, ROUGE, chrF, token-F1) we use the normal approximation with the harness <a href="https://en.wikipedia.org/wiki/Bootstrapping_(statistics)">bootstrap</a> SE.</p>
 
@@ -63,14 +63,14 @@
 
                                 <p><strong>For median.</strong> Sampling CI of the prompt that achieved the median. With an even number of prompts the median lies halfway between the two middle prompts, and so does each bound: the midpoint of the two prompts' bounds.</p>
 
-                                <p><strong>Caveats.</strong> Three benchmarks (<em>norec_document</em>, <em>norec_sentence</em>, <em>ask_gec</em>) have no harness-supplied SE, so we apply the binomial bounds as a coarse placeholder &mdash; F1 and ERRANT-F<sub>0.5</sub> aren't proper Bernoulli proportions, so their CIs are indicative rather than exact. On <em>ask_gec</em>, a prompt whose ERRANT scoring failed counts as 0. When averaging across benchmarks, lower and upper distances are propagated independently as $\sqrt{\sum d_i^2}/N$.</p>
+                                <p><strong>Caveats.</strong> Three benchmarks (norec_document, norec_sentence, ask_gec) have no harness-supplied SE, so we apply the binomial bounds as a coarse placeholder &mdash; F1 and ERRANT-F<sub>0.5</sub> aren't proper Bernoulli proportions, so their CIs are indicative rather than exact. On ask_gec, a prompt whose ERRANT scoring failed counts as 0. When averaging across benchmarks, lower and upper distances are propagated independently as $\sqrt{\sum d_i^2}/N$.</p>
                             </div>
 
                             <div class="about-section">
                                 <h3>Rescaling</h3>
-                                <p>Aggregate views rescale scores before averaging to put different metrics on a common scale. The default <em>random baseline</em> rescaling maps each score to:</p>
+                                <p>Aggregate views rescale scores before averaging to put different metrics on a common scale. The default random baseline rescaling maps each score to:</p>
                                 <p class="about-formula">rescaled = (raw &minus; random_baseline) / (max_performance &minus; random_baseline) &times; 100</p>
-                                <p>where 0 = random chance and 100 = perfect performance. Other rescaling options (min-max, z-score, percentile) are available from the <em>Rescaling</em> dropdown.</p>
+                                <p>where 0 = random chance and 100 = perfect performance. Other rescaling options (min-max, z-score, percentile) are available from the Rescaling dropdown.</p>
                             </div>
 
                             <div class="about-section">
@@ -79,7 +79,7 @@
                                     <li><strong>Filter by size or openness.</strong> The bottom row of controls lets you restrict to a model-size range or limit to fully open models (open weights, training data and code). With the size filter off, the chart shows all sizes &ndash; in a wide window on a computer as a scatter plot of score against model size, on a phone, a tablet or in a narrower window as ranked bars.</li>
                                     <li><strong>More models than fit.</strong> The bars are ranked by score; when they don't all fit, the chart shows the best ones and pans sideways to the rest &ndash; swipe sideways or Shift-scroll over the chart, drag it, or use its arrows. On phones the chart switches to a vertical list of horizontal bars so model names stay legible.</li>
                                     <li><strong>Model details.</strong> Click or tap a bar (or a point of the scatter plot) to open the model's details &ndash; beside the chart on a wide screen, under it otherwise: its description; its category average over all tasks at each shot count; and its score on every task, beside the scores of all the dashboard's models, shown on the chart or not (random-baseline rescaling, best prompt, whatever the chart shows). The scores are at a shot count of the details' own, 5-shot unless you pick another there. Click a task for the task's details: what it tests and how it is scored, each of its prompts with the model's score beside every other model's, and every model's best score on it. &larr;&thinsp;/&thinsp;&rarr; step to the neighbouring bar, and Esc closes the details.</li>
-                                    <li><strong>Choose tasks &amp; models.</strong> The two sections below the plot choose what each view covers; a task's Bokm&aring;l and Nynorsk variants (or its two translation directions) can be toggled separately. The model list shows the models that pass the size and openness filters &ndash; <em>Show more</em> lists the others, and the search finds any model. Hover over a task or model (or long-press it on a touch screen) for its description.</li>
+                                    <li><strong>Choose tasks &amp; models.</strong> The two sections below the plot choose what each view covers; a task's Bokm&aring;l and Nynorsk variants (or its two translation directions) can be toggled separately. The model list shows the models that pass the size and openness filters &ndash; Show more lists the others, and the search finds any model. Hover over a task or model for its description.</li>
                                     <li><strong>Metric selector.</strong> Individual task views offer a dropdown (top control row) to switch between all available metrics for that benchmark.</li>
                                     <li><strong>Chart export.</strong> The chart's underlying data can be exported as JSON via the toolbar button.</li>
                                 </ul>

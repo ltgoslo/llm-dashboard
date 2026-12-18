@@ -54,8 +54,7 @@ function buildHead(d, onClose) {
     a.href = d.link.href;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    // (The arrow on the URL's last line: a no-break space before it.)
-    a.append(el("span", "link-text", d.link.text), "\u00a0", el("span", "md-link-arrow", "↗"));
+    a.append(el("span", "link-text", d.link.text));
     titles.append(a);
   }
   const close = el("button", "md-close");

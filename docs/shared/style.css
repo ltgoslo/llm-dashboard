@@ -63,7 +63,7 @@
 
   /* Controls — the chrome shared by the custom dropdowns, segmented
      buttons, small buttons and checkboxes (see the Controls block). */
-  --control-h: 2.0625rem;                            /* 33px */
+  --control-h: 2rem;                                 /* 32px */
   --control-border: rgba(var(--shadow-rgb), 0.30);
   --control-border-hover: rgba(var(--shadow-rgb), 0.50);
   --control-fill: #213044;                           /* C6 Fjord Charcoal: checked checkboxes & slider */
@@ -84,12 +84,11 @@
      and centre on the same line of the controls bar. */
   --control-font: 600 0.9rem/1.5 var(--font-sans);
 
-  /* Type — Mona Sans for body text, Hubot Sans for titles/headings,
-     Mona Sans Mono for citations, formulas, and prompt templates.
-     --font-serif is misnamed for historical reasons (it's no longer a
-     serif) but is used wherever a title font is wanted. */
+  /* Type — Mona Sans for the text and its titles, Hubot Sans only for the
+     page's one large heading (the chart's title), Mona Sans Mono for
+     citations, formulas, and prompt templates. */
   --font-sans: 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --font-serif: 'Hubot Sans', 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-display: 'Hubot Sans', 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --font-mono: 'Mona Sans Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -308,7 +307,7 @@ html::-webkit-scrollbar-thumb:active,
    ──────────────────────────────────────────────────────────── */
 
 header.dashboard-header {
-  padding: 0.85rem 0 0.8rem;
+  padding: 0.75rem 0;
   display: flex;
   align-items: flex-start;
   gap: 1.5rem;
@@ -317,11 +316,9 @@ header.dashboard-header {
 .header-titles { flex: 1; min-width: 0; }
 
 header.dashboard-header h1 {
-  font-family: var(--font-serif);
   font-weight: 700;
   font-size: 0.9rem;
   line-height: 1.1;
-  letter-spacing: -0.00em;
   color: var(--fg);
   margin: 0;
 }
@@ -370,7 +367,7 @@ details.fold-measure::details-content { content-visibility: hidden; }
   font-size: 0.9rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
   transition: color 0.15s;
 }
 .about-inline > summary::-webkit-details-marker { display: none; }
@@ -401,7 +398,7 @@ details.fold-measure::details-content { content-visibility: hidden; }
   border-radius: 4px;
 }
 /* Pages whose header is a single About-toggle line (the <h1> sits in the
-   <summary>, followed by "– click here for more information" and the arrow).
+   <summary>, followed by "– about this dashboard" and the arrow).
    It flows as text so on narrow screens it wraps and the arrow follows the
    last word. */
 .about-inline > summary:has(h1) { display: inline; line-height: 1.45; }
@@ -413,13 +410,8 @@ details.fold-measure::details-content { content-visibility: hidden; }
   margin: 1.25rem 0 0.25rem;
 }
 .about-section + .about-section { margin-top: 1.25rem; }
-.about-section h2 {
-  font-family: var(--font-serif); font-weight: 700;
-  font-size: 1.2rem; color: var(--fg); margin-bottom: 0.5rem;
-}
-.about-section h3 {
-  font-family: var(--font-serif); font-weight: 700;
-  font-size: 1.0rem; color: var(--fg); margin-bottom: 0.4rem;
+.about-section :is(h2, h3) {
+  font-weight: 700; font-size: 0.9rem; color: var(--fg); margin-bottom: 0.25rem;
 }
 .about-section p {
   font-size: 0.9rem; color: var(--fg); line-height: 1.65; margin-bottom: 0.5rem;
@@ -428,7 +420,7 @@ details.fold-measure::details-content { content-visibility: hidden; }
 .about-section ul { padding-left: 1.25rem; margin-bottom: 0.5rem; }
 .about-section ul:last-child { margin-bottom: 0; }
 .about-section li {
-  font-size: 0.9rem; color: var(--fg); line-height: 1.65; margin-bottom: 0.4rem;
+  font-size: 0.9rem; color: var(--fg); line-height: 1.65; margin-bottom: 0.5rem;
 }
 .about-section a {
   color: var(--fg);
@@ -468,11 +460,11 @@ details.fold-measure::details-content { content-visibility: hidden; }
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
   border: 1px solid var(--surface-border);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 .about-citation {
   font-family: var(--font-mono);
-  font-size: 0.78rem; line-height: 1.55;
+  font-size: 0.75rem; line-height: 1.55;
   background: var(--bg-subtle); padding: 0.75rem 1rem;
   border: 1px solid var(--surface-border);
   border-radius: 6px; overflow-x: auto;
@@ -494,8 +486,8 @@ details.fold-measure::details-content { content-visibility: hidden; }
    above and the chart title and controls below; the active underline is
    exactly as wide as the label. */
 .tab-btn {
-  padding: 0.75rem 0 0.6rem; border: none; background: none; cursor: pointer;
-  font-family: var(--font-sans); font-size: 0.92rem; font-weight: 600;
+  padding: 0.75rem 0 0.5rem; border: none; background: none; cursor: pointer;
+  font-family: var(--font-sans); font-size: 0.9rem; font-weight: 600;
   color: var(--fg-muted); border-bottom: 2px solid transparent;
   transition: color 0.15s, border-color 0.15s; margin-bottom: -1px;
 }
@@ -559,10 +551,10 @@ details.fold-measure::details-content { content-visibility: hidden; }
 .chart-title-details[open] > summary::after { transform: rotate(180deg); }
 
 .chart-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-weight: 800;
-  font-size: inherit;
   letter-spacing: -0.025em;
+  font-size: inherit;
   line-height: inherit;
   color: var(--fg);
   display: inline;
@@ -596,10 +588,10 @@ details.fold-measure::details-content { content-visibility: hidden; }
 .chart-title-block { margin: 0 0 1rem; }
 .chart-title-block .chart-title-details { margin-bottom: 0; }
 .chart-signals {
-  display: flex; flex-wrap: wrap; gap: 0.25rem 1.4rem;
-  margin-top: 0.3rem; font-size: 0.88rem; color: var(--fg-muted);
+  display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem;
+  margin-top: 0.25rem; font-size: 0.9rem; color: var(--fg-muted);
 }
-.chart-signal { cursor: help; display: inline-flex; align-items: baseline; gap: 0.35rem; }
+.chart-signal { cursor: help; display: inline-flex; align-items: baseline; gap: 0.25rem; }
 .chart-signal-label {
   text-decoration: underline;
   text-decoration-style: dotted;
@@ -624,10 +616,10 @@ details.fold-measure::details-content { content-visibility: hidden; }
    rows have. */
 .controls-bar {
   display: flex;
-  gap: 0.2rem 1.5rem;
+  gap: 0.25rem 1.5rem;
   align-items: center;
   flex-wrap: wrap;
-  padding: 0.2rem 0;
+  padding: 0.25rem 0;
 }
 .controls-bar + .controls-bar { margin-top: 0.0rem; margin-bottom: 1.0rem; }
 /* Consistent breathing room between the last controls row and the chart
@@ -665,7 +657,7 @@ select.ui-select-native { display: none !important; }
   align-items: center;
   max-width: 100%;
   height: var(--control-h);
-  padding: 0 1.4rem 0 0.6rem;
+  padding: 0 1.375rem 0 0.625rem;
   font: var(--control-font);
   color: var(--fg);
   white-space: nowrap;
@@ -726,7 +718,7 @@ select.ui-select-native { display: none !important; }
    dropdown.js, so it escapes the controls bar's clip-path. Inset rounded rows,
    group hairlines, and a subtle checkmark on the selected choice. The rows
    have the button's corners, and the sheet's corners are theirs grown by
-   the 6px between them (its padding and border), so the two are
+   the 5px between them (its padding and border), so the two are
    concentric. It comes out of its button and goes back into it
    (motion.js popOpen / popClose, .pop-shell below). */
 .ui-select-options {
@@ -736,15 +728,15 @@ select.ui-select-native { display: none !important; }
   max-height: 60vh;        /* long task lists scroll */
   overflow-y: auto;
   margin: 0;
-  padding: 5px;
+  padding: 4px;
   list-style: none;
   font-family: var(--font-sans);
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   font-weight: 400;
   line-height: 1.35;
   color: var(--fg);
   border: 1px solid var(--popup-border);
-  border-radius: calc(var(--control-radius) + 6px);
+  border-radius: calc(var(--control-radius) + 5px);
   background: var(--surface);
   box-shadow: var(--control-popup-shadow);
 }
@@ -764,7 +756,7 @@ select.ui-select-native { display: none !important; }
 .pop-closing { pointer-events: none; }
 .ui-select-options li[role="option"] {
   position: relative;
-  padding: 0.34rem 1.85rem 0.34rem 0.6rem;
+  padding: 0.375rem 1.875rem 0.375rem 0.625rem;
   border-radius: var(--control-radius);
   white-space: nowrap;
   overflow: hidden;
@@ -772,7 +764,7 @@ select.ui-select-native { display: none !important; }
   cursor: pointer;
   transition: background-color 0.1s, color 0.1s;
 }
-.ui-select-options li.ui-select-grouped { padding-left: 1.05rem; }
+.ui-select-options li.ui-select-grouped { padding-left: 1rem; }
 .ui-select-options li[aria-selected="true"] { font-weight: 600; color: var(--fg); }
 .ui-select-options li[aria-selected="true"]::after {
   content: "";
@@ -790,11 +782,9 @@ select.ui-select-native { display: none !important; }
 .ui-select-options li.active { color: var(--accent-hover); background: var(--bg-active); }
 .ui-select-options li[aria-disabled="true"] { color: var(--fg-muted); opacity: 0.6; cursor: default; }
 .ui-select-group {
-  padding: 0.45rem 0.6rem 0.2rem;
-  font-size: 0.68rem;
+  padding: 0.5rem 0.625rem 0.25rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--fg-muted);
   cursor: default;
 }
@@ -810,7 +800,10 @@ select.ui-select-native { display: none !important; }
    on a proud white card (.seg-thumb, placed and moved by shared/segmented.js)
    styled 1:1 like .ui-select and overhanging the rail by --rail-step on all
    four sides (margin: var(--rail-step) reserves that overhang so alignment
-   with neighbouring controls stays exact). The rail is the card's shape
+   with neighbouring controls stays exact). Where it lines up with a margin
+   or a column of controls (the model and task details, a phone's
+   settings), its rail is what lines up, the card overhanging it at either
+   end: the card moves, the rail stays. The rail is the card's shape
    inset by that step, so its corners are the card's, concentric: the
    card's radius less the step. Hovering an inactive option darkens its
    label without drawing a second box, while the proud card grows gently in
@@ -882,7 +875,7 @@ select.ui-select-native { display: none !important; }
   justify-content: center;
   height: var(--segment-h);
   margin: calc(-1 * var(--rail-step) - 1px) 0;
-  padding: 0 0.65rem;
+  padding: 0 0.625rem;
   border: none;
   border-radius: var(--control-radius);
   background: transparent;
@@ -974,7 +967,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
    filtering. The track is .range-track, the highlighted span between
    thumbs is .range-fill, and the draggable handles are .range-thumb. */
 .size-slider-container {
-  display: flex; align-items: center; gap: 0.6rem;
+  display: flex; align-items: center; gap: 0.5rem;
   font-size: 0.9rem; font-weight: 500; color: var(--fg-muted);
 }
 .size-slider-container > label { white-space: nowrap; }
@@ -990,11 +983,11 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .size-label {
   position: absolute;
   top: calc(100% + 1px);
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   border: 1px solid transparent;
   background: transparent;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   line-height: 1.25;
   translate: -50% 0;
   transform-origin: 50% 0;
@@ -1066,7 +1059,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* "Fully open" filter toggle — restrict to models with public weights+data. */
 .fully-open-label, .size-filter-label {
-  display: flex; align-items: center; gap: 0.35rem;
+  display: flex; align-items: center; gap: 0.5rem;
   cursor: pointer; user-select: none; white-space: nowrap;
   font-size: 0.9rem; font-weight: 500; color: var(--fg-muted);
 }
@@ -1094,9 +1087,9 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .progress-legend {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr));
-  gap: 0.65rem 1.5rem;
-  margin: 0.5rem 0 0.65rem;
-  padding: 0.6rem 0.85rem;
+  gap: 0.75rem 1.5rem;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.75rem;
   background: var(--bg-subtle);
   border: 1px solid var(--surface-border);
   border-radius: 10px;
@@ -1105,26 +1098,23 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .progress-legend[hidden] { display: none; }
 .pl-col { min-width: 0; }
 .pl-col-title {
-  font-family: var(--font-serif);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--fg-muted);
-  margin-bottom: 0.3rem;
+  margin-bottom: 0.25rem;
 }
-.pl-list { display: flex; flex-direction: column; gap: 0.12rem; }
+.pl-list { display: flex; flex-direction: column; gap: 0.125rem; }
 .pl-item {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
   width: 100%;
-  padding: 0.14rem 0.3rem;
-  margin: 0 -0.3rem;
+  padding: 0.125rem 0.25rem;
+  margin: 0 -0.25rem;
   border: 0;
   border-radius: 4px;
   background: none;
-  font: 500 0.78rem/1.35 var(--font-sans);
+  font: 500 0.75rem/1.35 var(--font-sans);
   color: var(--fg);
   text-align: left;
   cursor: pointer;
@@ -1392,22 +1382,21 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   flex-wrap: wrap;
 }
 .module-header h3 {
-  font-family: var(--font-serif);
   font-weight: 700;
-  font-size: 1.2rem;
+  font-size: 0.9rem;
   color: var(--fg);
 }
 
 .module-actions {
   display: flex;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 /* Same chrome as the chart controls (see the Controls block), sized to
    match .model-search (1.9rem) so the module toolbar aligns on one line. */
 .small-btn {
-  height: 1.9rem; padding: 0 0.7rem;
-  font: 600 0.8rem/1.2 var(--font-sans);
+  height: 2rem; padding: 0 0.75rem;
+  font: 600 0.82rem/1.2 var(--font-sans);
   border: 1px solid var(--control-border); border-radius: var(--control-radius);
   background: #ffffff; color: var(--fg-muted); cursor: pointer;
   box-shadow: var(--control-shadow);
@@ -1438,8 +1427,8 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   gap: 0.75rem 1.25rem;
 }
 .checkbox-category-header {
-  display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem;
-  padding-bottom: 0.2rem; border-bottom: 1px solid var(--border); cursor: pointer;
+  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;
+  padding-bottom: 0.25rem; border-bottom: 1px solid var(--border); cursor: pointer;
 }
 .checkbox-category h4 {
   margin: 0;
@@ -1458,8 +1447,8 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.18rem 0.3rem 0.18rem 1rem;
-  font-size: 0.82rem;
+  padding: 0.25rem 0.25rem 0.25rem 1rem;
+  font-size: 0.82rem; line-height: 1rem;
   border-radius: 4px;
   transition: background 0.1s;
   color: var(--fg);
@@ -1493,7 +1482,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   font-size: 0.82rem;
   color: var(--fg-muted);
   line-height: 1.5;
-  padding: 0.3rem 0.0rem 0.5rem 1.0rem;
+  padding: 0.25rem 0 0.5rem 1rem;
 }
 .task-description-inline a {
   color: var(--fg);
@@ -1526,20 +1515,20 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   --label-gap: 0.5rem;
   --label-inset: calc(0.95rem + var(--label-gap));
 }
-.picker-module .module-header { margin-bottom: 0.85rem; gap: 0.6rem 1rem; }
+.picker-module .module-header { margin-bottom: 0.75rem; gap: 0.5rem 1rem; }
 .picker-module .module-title { margin: 0; font: inherit; }
 .module-toggle {
-  display: inline-flex; align-items: baseline; gap: 0.65rem;
+  display: inline-flex; align-items: baseline; gap: 0.75rem;
   padding: 0; border: 0; border-radius: 4px; background: none;
   font: inherit; color: inherit; text-align: left; cursor: pointer;
   outline: none;
 }
 .module-name {
-  font-family: var(--font-serif); font-weight: 700; font-size: 1.2rem; color: var(--fg);
+  font-weight: 700; font-size: 0.9rem; color: var(--fg);
   transition: color 0.15s;
 }
 .module-summary {
-  font: 500 0.85rem/1.2 var(--font-sans); color: var(--fg-muted);
+  font: 500 0.9rem/1.2 var(--font-sans); color: var(--fg-muted);
   white-space: nowrap;
 }
 .module-toggle::after {             /* chevron: down when open, right when folded */
@@ -1566,7 +1555,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Category headers of both pickers: tri-state checkbox + name, ruled. */
 .task-cat-header, .model-cat-header {
   display: flex; align-items: center; gap: var(--label-gap);
-  padding-bottom: 0.25rem; margin-bottom: 0.2rem;
+  padding-bottom: 0.25rem; margin-bottom: 0.25rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.9rem; font-weight: 700; color: var(--fg);
   cursor: pointer;
@@ -1577,23 +1566,23 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .task-cat { break-inside: avoid; padding-bottom: 1rem; }
 .task-row {
   display: flex; align-items: center; gap: 0.25rem;
-  margin: 0 -0.3rem; padding: 0 0.3rem; border-radius: 4px;
+  margin: 0 -0.25rem; padding: 0 0.25rem; border-radius: 4px;
   transition: background 0.1s;
 }
 .task-row-main {
   flex: 1; min-width: 0;
   display: flex; align-items: center; gap: var(--label-gap);
-  min-height: 1.7rem; padding: 0.15rem 0;
-  font-size: 0.79rem; line-height: 1.3; color: var(--fg);
+  min-height: 1.75rem; padding: 0.375rem 0;
+  font-size: 0.82rem; line-height: 1rem; color: var(--fg);
   cursor: pointer;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.task-variants { display: inline-flex; gap: 0.15rem; flex-shrink: 0; }
+.task-variants { display: inline-flex; gap: 0.125rem; flex-shrink: 0; }
 .task-name-group { white-space: nowrap; }   /* "(nrk-quiz)": no break at its hyphen (pickers.js withArrows) */
 
 /* Toggle pills (task variants) and chips (models). */
 .variant-pill, .model-chip {
-  display: inline-flex; align-items: center; gap: 0.4rem;
+  display: inline-flex; align-items: center; gap: 0.375rem;
   border: 1px dashed rgba(83, 93, 106, 0.48);
   border-radius: 999px;
   background: transparent;
@@ -1614,7 +1603,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.1);
 }
 .variant-pill:focus-visible, .model-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--control-border-hover); }
-.variant-pill { height: 1.3rem; padding: 0 0.34rem; gap: 0.22rem; font-size: 0.67rem; font-weight: 600; }
+.variant-pill { height: 1.25rem; padding: 0 0.375rem; gap: 0.25rem; font-size: 0.68rem; font-weight: 600; }
 /* Drawn arrows of the translation rows (pickers.js arrowIcon): the text's
    colour, a stroke as heavy as its letters. */
 .task-arrow {
@@ -1635,8 +1624,8 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
    height in from its edge: concentric with it). */
 .model-chip {
   --chip-h: 1.75rem; --dot-d: 0.55rem;
-  height: var(--chip-h); padding: 0 0.7rem 0 calc(var(--chip-h) / 2 - var(--dot-d) / 2 - 1px);
-  font-size: 0.8rem; font-weight: 500;
+  height: var(--chip-h); padding: 0 0.75rem 0 calc(var(--chip-h) / 2 - var(--dot-d) / 2 - 1px);
+  font-size: 0.82rem; font-weight: 500;
 }
 .model-chip-dot {                   /* the model's colour: a ring when off, filled when on */
   width: var(--dot-d); height: var(--dot-d); flex-shrink: 0; border-radius: 50%;
@@ -1659,7 +1648,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Models: organization rows, the organization's label on the left. */
 .model-cat + .model-cat { margin-top: 1.5rem; }
 .org-row {
-  display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0.35rem 1rem;
+  display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0.25rem 1rem;
   align-items: start;
   padding: 0.25rem 0;
 }
@@ -1667,25 +1656,25 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .org-label {
   display: flex; align-items: center; gap: var(--label-gap);
   min-height: 1.75rem; min-width: 0;
-  font-size: 0.85rem; font-weight: 600; color: var(--fg);
+  font-size: 0.82rem; font-weight: 600; color: var(--fg);
   cursor: pointer;
 }
 .org-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-badge {
   display: inline-grid; place-items: center; flex-shrink: 0;
-  width: 1.3rem; height: 1.3rem; border-radius: 50%;
+  width: 1.3rem; height: 1.25rem; border-radius: 50%;
   background: var(--badge);
   box-shadow: inset 0 0 0 1px rgba(var(--shadow-rgb), 0.14);
 }
 .org-badge img { width: 64%; height: 64%; object-fit: contain; }
-.org-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.org-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 
 .model-cat[hidden], .org-row[hidden], .model-chip[hidden],
 .picker-empty[hidden], .picker-more[hidden] { display: none; }
-.picker-empty { padding-top: 0.25rem; font-size: 0.85rem; color: var(--fg-muted); }
+.picker-empty { padding-top: 0.25rem; font-size: 0.82rem; color: var(--fg-muted); }
 .picker-more {
-  display: inline-flex; align-items: center; gap: 0.45rem;
-  margin: 0.7rem 0 0; padding: 0.2rem 0;
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  margin: 0.75rem 0 0; padding: 0.25rem 0;
   border: 0; background: none; outline: none;
   font: 600 0.82rem/1.3 var(--font-sans); color: var(--fg);
   cursor: pointer;
@@ -1704,10 +1693,10 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Model search (in the Models header). */
 .model-search {
   width: 16rem; min-width: 0; flex: 0 1 auto;
-  height: 1.9rem; padding: 0 0.7rem 0 1.9rem;
-  font: 500 0.85rem/1.2 var(--font-sans); color: var(--fg);
+  height: 2rem; padding: 0 0.75rem 0 2rem;
+  font: 500 0.82rem/1.2 var(--font-sans); color: var(--fg);
   border: 1px solid var(--control-border); border-radius: var(--control-radius);
-  background: #ffffff no-repeat 0.6rem 50% / 0.85rem
+  background: #ffffff no-repeat 0.625rem 50% / 0.875rem
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23535d6a' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E");
   box-shadow: var(--control-shadow);
   outline: none;
@@ -1751,19 +1740,19 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .info-card {
   position: fixed; z-index: 900;
   width: max-content; max-width: min(24rem, calc(100vw - 16px));
-  padding: 0.65rem 0.85rem;
+  padding: 0.75rem;
   background: var(--surface);
   border: 1px solid var(--popup-border); border-radius: 8px;
   box-shadow: var(--control-popup-shadow);
-  font-family: var(--font-sans); font-size: 0.8rem; line-height: 1.5; color: var(--fg);
+  font-family: var(--font-sans); font-size: 0.82rem; line-height: 1.5; color: var(--fg);
 }
 .info-card[hidden] { display: none; }
-.info-card-title { font-family: var(--font-serif); font-weight: 700; font-size: 0.9rem; margin-bottom: 0.15rem; }
-.info-card-meta { color: var(--fg-muted); font-size: 0.72rem; margin-bottom: 0.35rem; }
+.info-card-title { font-weight: 700; font-size: 0.9rem; margin-bottom: 0.125rem; }
+.info-card-meta { color: var(--fg-muted); font-size: 0.75rem; margin-bottom: 0.25rem; }
 .info-card-body { color: var(--fg-muted); }
-.info-card-note { margin-top: 0.4rem; font-size: 0.75rem; font-weight: 600; color: var(--fg); }
+.info-card-note { margin-top: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--fg); }
 .info-card-link {
-  display: inline-block; margin-top: 0.35rem;
+  display: inline-block; margin-top: 0.25rem;
   font-size: 0.75rem; color: var(--fg); text-decoration: none; word-break: break-all;
   transition: color 0.15s;
 }
@@ -1789,7 +1778,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .custom-tooltip {
   display: none; position: fixed; z-index: 1000; max-width: min(420px, calc(100vw - 24px));
-  padding: 0.7rem 0.9rem;
+  padding: 0.75rem 1rem;
   background: var(--surface);
   border: 1px solid var(--popup-border);
   border-radius: 8px;
@@ -1799,19 +1788,19 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .custom-tooltip.visible { display: block; }
 .tooltip-title {
-  font-family: var(--font-serif); font-weight: 700;
+  font-weight: 700;
   font-size: 0.9rem; margin-bottom: 0.25rem; color: var(--fg);
 }
 .tooltip-meta {
-  color: var(--fg-muted); font-size: 0.72rem;
-  opacity: 0.95; margin-bottom: 0.35rem;
+  color: var(--fg-muted); font-size: 0.75rem;
+  opacity: 0.95; margin-bottom: 0.25rem;
 }
-.tooltip-body { color: var(--fg-muted); margin-bottom: 0.35rem; }
+.tooltip-body { color: var(--fg-muted); margin-bottom: 0.25rem; }
 .tooltip-footer { color: var(--accent); font-size: 0.75rem; word-break: break-all; }
 /* Optional last line of help (ui.js showTooltip's hint: on the comparison
    pages, what a click on the bar or point does). Plain muted text: the
    tooltip itself is no control, so nothing in it may look like one. */
-.tooltip-hint { margin-top: 0.3rem; color: var(--fg-muted); font-size: 0.75rem; }
+.tooltip-hint { margin-top: 0.25rem; color: var(--fg-muted); font-size: 0.75rem; }
 
 /* ────────────────────────────────────────────────────────────
    Plotly modebar — the top-right "Export data as JSON" button over the
@@ -1834,8 +1823,8 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  width: 1.9rem !important;
-  height: 1.9rem !important;
+  width: 2rem !important;
+  height: 2rem !important;
   padding: 0 !important;
   font-size: 15px !important;
   background: #ffffff !important;
@@ -1881,14 +1870,14 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   transform: translateX(-50%) !important;
   margin: 0 !important;
   height: auto !important;
-  padding: 0.35rem 0.65rem !important;
+  padding: 0.375rem 0.625rem !important;
   background: var(--surface) !important;
   color: var(--fg) !important;
   border: 1px solid var(--popup-border) !important;
   border-radius: var(--control-radius) !important;
   box-shadow: var(--control-popup-shadow) !important;
   font-family: var(--font-sans) !important;
-  font-size: 0.78rem !important;
+  font-size: 0.75rem !important;
   font-weight: 600 !important;
   line-height: 1.3 !important;
   text-align: center !important;
@@ -1965,7 +1954,6 @@ footer.dashboard-footer a {
   .controls-bar { gap: 0.5rem 1rem; padding: 0.25rem 0; }
   .checkbox-grid { grid-template-columns: 1fr; }
   #chart { height: 380px; }
-  .module-header h3 { font-size: 1rem; }
 }
 
 /* The settings row of the phone layout (comparison.js buildSettingsToggle)
@@ -1994,11 +1982,11 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
 .chart-jump {
   position: fixed; z-index: 800; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  display: inline-flex; align-items: center; gap: 0.45rem;
-  height: 2.75rem; padding: 0 1.1rem 0 0.95rem;
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  height: 2.75rem; padding: 0 1.125rem 0 1rem;
   border: 0; border-radius: 999px;
   background: var(--accent); color: #fff;
-  font: 600 0.92rem/1 var(--font-sans);
+  font: 600 0.9rem/1 var(--font-sans);
   box-shadow: 0 6px 18px rgba(var(--shadow-rgb), 0.3);
   cursor: pointer; outline: none;
   transition: transform 0.18s var(--control-ease), box-shadow 0.18s ease;
@@ -2022,8 +2010,8 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
 /* Phones on the comparison pages (body.comparison-page, set by
    comparison.js): narrow screens, and touch screens too short for the
    desktop layout — a phone held sideways (PHONE_SCREEN in pickers.js).
-   • The header is the page title and its arrow (no "click here for more
-     information").
+   • The header is the page title and its arrow (no "about this
+     dashboard").
    • The chart box keeps to the column instead of reaching into a left
      padding the page doesn't have; the bar chart turns horizontal and sets
      its own height (comparison.js useHorizontalBars), as does the scatter.
@@ -2039,13 +2027,13 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   #chart.chart-loading::before { left: 0; }
   .comparison-page #chart { height: 420px; }
   /* The header: just the title and the arrow, a finger-sized toggle. */
-  header.dashboard-header:has(.about-inline > summary > h1) { padding: 0.35rem 0 0.3rem; }
+  header.dashboard-header:has(.about-inline > summary > h1) { padding: 0.25rem 0; }
   .about-hint { display: none; }
-  .about-inline > summary:has(h1) { display: inline-block; padding: 0.55rem 0; font-size: 1rem; }
+  .about-inline > summary:has(h1) { display: inline-block; padding: 0.5rem 0; }
   .comparison-page .modebar-container { display: none; }
   /* The chart title's arrow follows its last word (a flex box would park
      it at the right edge, beside two lines of title). */
-  .chart-title-details > summary { display: block; font-size: 1.2rem; }
+  .chart-title-details > summary { display: block; font-size: 1.15rem; }
   .chart-title-details > summary::after { margin-left: 0.3em; top: -0.02em; }
   /* About's formulas fit the screen (or scroll inside their box), never
      widening the page. */
@@ -2056,7 +2044,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
      2-column grid with Task spanning full width, each label above its control. */
   body:not(.comparison-page) .controls-bar {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65rem 0.75rem; align-items: end;
+    gap: 0.75rem; align-items: end;
     padding-top: 0.25rem; padding-bottom: 0.5rem;
   }
   body:not(.comparison-page) .control-group {
@@ -2064,15 +2052,15 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
     min-width: 0;
   }
   body:not(.comparison-page) .control-group:first-child { grid-column: 1 / -1; }
-  body:not(.comparison-page) .control-group > label { font-size: 0.8rem; line-height: 1.2; }
-  body:not(.comparison-page) .ui-select { width: 100%; height: 2.35rem; }
+  body:not(.comparison-page) .control-group > label { font-size: 0.82rem; line-height: 1.2; }
+  body:not(.comparison-page) .ui-select { width: 100%; height: 2.25rem; }
   body:not(.comparison-page) .ui-select-label { min-width: 0; }
   body:not(.comparison-page) .shot-toggle {
-    --segment-h: 2.35rem;
-    width: calc(100% - 2 * var(--rail-step));
+    --segment-h: 2.25rem;
+    width: 100%; margin-inline: 0;
   }
   body:not(.comparison-page) :is(.shot-btn, .ci-btn, .wsm-btn) {
-    flex: 1 1 0; padding: 0 0.2rem; font-size: 0.82rem;
+    flex: 1 1 0; padding: 0 0.25rem; font-size: 0.82rem;
   }
 
   /* Controls: one column, each label above its control, both bars on the
@@ -2084,35 +2072,35 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
     padding-top: 0.25rem; padding-bottom: 0.25rem;
   }
   .comparison-page .chart-zone .control-group {
-    display: flex; flex-direction: column; align-items: stretch; gap: 0.3rem;
+    display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem;
     min-width: 0; max-width: 30rem;   /* a long task name is cut, not widening the page */
   }
   .comparison-page .chart-zone .ui-select-label { min-width: 0; }
-  .comparison-page .chart-zone .control-group > label { font-size: 0.8rem; line-height: 1.2; }
+  .comparison-page .chart-zone .control-group > label { font-size: 0.82rem; line-height: 1.2; }
   .comparison-page .chart-zone .ui-select { width: 100%; height: 2.5rem; }
   .comparison-page .chart-zone .shot-toggle {
     --segment-h: 2.5rem;
-    width: calc(100% - 2 * var(--rail-step));
+    width: 100%; margin-inline: 0;
   }
   .comparison-page .chart-zone .shot-btn { flex: 1 1 0; padding: 0 0.25rem; }
-  .comparison-page .range-slider { flex: none; max-width: none; min-width: 0; margin: 0.45rem 10px 0.95rem; }
+  .comparison-page .range-slider { flex: none; max-width: none; min-width: 0; margin: 0.5rem 10px 1rem; }
   .comparison-page .chart-zone .control-group > :is(.fully-open-label, .size-filter-label) {
-    min-height: 2.75rem; gap: 0.6rem; font-size: 0.9rem; line-height: 1.5; color: var(--fg);
+    min-height: 2.75rem; gap: 0.5rem; font-size: 0.9rem; line-height: 1.5; color: var(--fg);
   }
   .comparison-page .chart-zone :is(.fully-open-label, .size-filter-label) input { width: 1.25rem; height: 1.25rem; }
   /* The task dropdown: its label inside, before the chosen task. */
   .comparison-page .chart-zone .control-task > label { display: none; }
   .comparison-page .chart-zone .control-task .ui-select::before {
-    content: "Task"; flex-shrink: 0; margin-right: 0.6rem;
-    font-weight: 500; font-size: 0.85rem; color: var(--fg-muted);
+    content: "Task"; flex-shrink: 0; margin-right: 0.625rem;
+    font-weight: 500; font-size: 0.82rem; color: var(--fg-muted);
   }
 
   /* The settings row and its folding: folded, it shows the settings'
      summary (wrapping rather than cut off); open, its name. */
   .comparison-page .settings-toggle {
     min-width: 0; max-width: 30rem;
-    display: flex; align-items: center; gap: 0.6rem;
-    min-height: 2.5rem; padding: 0.4rem 0.8rem;
+    display: flex; align-items: center; gap: 0.625rem;
+    min-height: 2.5rem; padding: 0.375rem 0.75rem;
     border: 1px solid var(--control-border); border-radius: var(--control-radius);
     background: #ffffff; box-shadow: var(--control-shadow);
     font: var(--control-font); color: var(--fg); text-align: left;
@@ -2131,7 +2119,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
     background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23535d6a' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2.2'/%3E%3Ccircle cx='10' cy='17' r='2.2'/%3E%3C/svg%3E");
   }
   .comparison-page .settings-toggle-name, .comparison-page .settings-summary { flex: 1; min-width: 0; }
-  .comparison-page .settings-summary { font-size: 0.85rem; font-weight: 500; line-height: 1.35; color: var(--fg); }
+  .comparison-page .settings-summary { font-size: 0.82rem; font-weight: 500; line-height: 1.35; color: var(--fg); }
   .comparison-page .settings-summary-item { white-space: nowrap; }
   .comparison-page .settings-toggle[aria-expanded="false"] .settings-toggle-name,
   .comparison-page .settings-toggle[aria-expanded="true"] .settings-summary {
@@ -2156,9 +2144,9 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .comparison-page .ui-select-options {
     left: 12px !important; right: 12px; min-width: 0 !important; max-width: none;
   }
-  .comparison-page .ui-select-options li[role="option"] { padding: 0.65rem 2.1rem 0.65rem 0.85rem; white-space: normal; }
-  .comparison-page .ui-select-options li.ui-select-grouped { padding-left: 1.55rem; }
-  .comparison-page .ui-select-group { padding: 0.7rem 0.85rem 0.25rem; }
+  .comparison-page .ui-select-options li[role="option"] { padding: 0.625rem 2.125rem 0.625rem 0.875rem; white-space: normal; }
+  .comparison-page .ui-select-options li.ui-select-grouped { padding-left: 1.5rem; }
+  .comparison-page .ui-select-group { padding: 0.75rem 0.875rem 0.25rem; }
 
   /* Pickers: the sections start folded, as full-width header rows between
      rules (pickers.js initModuleToggles); the toolbar fills its row; an
@@ -2170,21 +2158,20 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
     border-bottom: 1px solid var(--border);
   }
   .comparison-page .picker-module:first-child { border-top: 1px solid var(--border); }
-  .comparison-page .picker-module .module-header { margin-bottom: 0.6rem; }
+  .comparison-page .picker-module .module-header { margin-bottom: 0.5rem; }
   .comparison-page .picker-module .module-title { flex: 1 1 100%; }
-  .comparison-page .module-toggle { width: 100%; padding: 0.8rem 0; }
-  .comparison-page .module-name { font-size: 1.1rem; }
+  .comparison-page .module-toggle { width: 100%; padding: 0.75rem 0; }
   .comparison-page .module-toggle::after { margin-left: auto; }
   .comparison-page .picker-module .module-actions { margin-left: 0; }
   .comparison-page .model-search { flex: 1 1 100%; width: auto; height: 2.5rem; font-size: 1rem; }
-  .comparison-page .small-btn { height: 2.5rem; padding: 0 0.85rem; }
+  .comparison-page .small-btn { height: 2.5rem; padding: 0 0.875rem; }
   .comparison-page .picker-module:not(.collapsed) .module-body { padding-bottom: 1.25rem; }
   .comparison-page .task-cat-header, .comparison-page .model-cat-header { min-height: 2.5rem; }
   .comparison-page .task-row-main { min-height: 2.5rem; }
   /* A task's name wraps short of its pills, and the pills stand apart. */
   .comparison-page .task-row { gap: 0.75rem; }
-  .comparison-page .task-variants { gap: 0.35rem; }
-  .comparison-page .variant-pill { height: 2rem; padding: 0 0.6rem; font-size: 0.75rem; }
+  .comparison-page .task-variants { gap: 0.25rem; }
+  .comparison-page .variant-pill { height: 2rem; padding: 0 0.625rem; font-size: 0.75rem; }
   .comparison-page .org-row { grid-template-columns: minmax(0, 1fr); }
   .comparison-page .org-label { min-height: 2.25rem; }
   .comparison-page .org-chips { padding-left: var(--label-inset); }
@@ -2197,7 +2184,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
    row; open, the controls in pairs). */
 @media (max-height: 500px) and (pointer: coarse) and (min-width: 480px) {
   .comparison-page .chart-zone .controls-bar {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; align-items: end;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1rem; align-items: end;
   }
   .comparison-page .chart-zone .control-group,
   .comparison-page .settings-toggle { max-width: none; }
@@ -2210,14 +2197,14 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
    its right edge, over the page's right end (body.detail-open).
    Three type sizes: the details' own, a smaller one (--md-small:
    the facts, labels, legend) and a bigger one (--md-big: the
-   model's name). The sections are 1rem apart.
+   model's name, the page's titles' size). The sections are 1rem apart.
    ──────────────────────────────────────────────────────────── */
 
 .model-detail {
-  --md-small: 0.75rem; --md-big: 1.15rem;
+  --md-small: 0.75rem; --md-big: 0.9rem;
   font-family: var(--font-sans); font-size: 0.82rem; line-height: 1.45; color: var(--fg);
   /* The panel: a card under the chart. */
-  margin-top: 0.75rem; padding: 0 1.4rem 1.1rem;
+  margin-top: 0.75rem; padding: 0 1.5rem 1rem;
   background: var(--surface); border: 1px solid var(--surface-border); border-radius: var(--radius);
   box-shadow: 0 2px 10px rgba(var(--shadow-rgb), 0.08);
 }
@@ -2240,7 +2227,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
     margin: 1rem -1.5rem 0; padding: 0 1.5rem 0.5rem;
     border-width: 1px 0 0; border-color: var(--border); border-radius: 0; box-shadow: none;
   }
-  .model-detail .md-head { padding-top: 1.1rem; }
+  .model-detail .md-head { padding-top: 1rem; }
 }
 @media (min-width: 1180px) {
   /* The page keeps its layout (comparison.js placeDrawer): the drawer lies
@@ -2269,12 +2256,12 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .md-sheet {
     height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
     contain: layout style paint;
-    padding: 0 1.1rem 1.5rem; pointer-events: auto;
+    padding: 0 1rem 1.5rem; pointer-events: auto;
     background: var(--surface); border-left: 1px solid var(--surface-border);
     box-shadow: -12px 0 38px -4px rgba(var(--shadow-rgb), 0.17);
   }
   /* The head stays at the sheet's top while the profile scrolls under it. */
-  .md-head { position: sticky; top: 0; z-index: 2; margin: 0 -1.1rem; padding: 1rem 1.1rem 0.75rem; background: var(--surface); }
+  .md-head { position: sticky; top: 0; z-index: 2; margin: 0 -1rem; padding: 1rem 1rem 0.75rem; background: var(--surface); }
   .model-detail .md-groups { columns: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2318,16 +2305,16 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
 .detail-jump::before { transform: rotate(0deg); }
 .detail-jump-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.md-head .org-badge { width: 2.25rem; height: 2.25rem; margin-top: 0.1rem; }
+.md-head .org-badge { width: 2.25rem; height: 2.25rem; margin-top: 0.125rem; }
 .md-titles { flex: 1; min-width: 0; color: var(--fg-muted); font-size: var(--md-small); }
 .md-title {
-  margin: 0 0 0.15rem; font-family: var(--font-serif); font-weight: 700;
+  margin: 0 0 0.125rem; font-weight: 700;
   font-size: var(--md-big); line-height: 1.25; color: var(--fg);
 }
 .md-fact { display: inline-block; }
-.md-link { display: inline-block; margin-top: 0.15rem; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; transition: color 0.15s; }
+.md-link { display: inline-block; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; transition: color 0.15s; }
 .md-close {
-  flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; margin: -0.25rem -0.4rem 0 0;
+  flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; margin: -0.25rem -0.375rem 0 0;
   padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg-muted); cursor: pointer;
   transform: scale(1);
   transition: background-color 0.14s, color 0.14s, transform 0.18s var(--control-ease);
@@ -2349,9 +2336,8 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
 .md-label { color: var(--fg-muted); font-size: var(--md-small); }
 .model-detail .md-shots {
   display: flex;
-  width: calc(100% - 2 * var(--rail-step));
-  max-width: calc(24rem - 2 * var(--rail-step));
-  margin: calc(0.35rem + var(--rail-step)) var(--rail-step) var(--rail-step);
+  width: 100%; max-width: 24rem;
+  margin: calc(0.25rem + var(--rail-step)) 0 var(--rail-step);
 }
 .md-shot {
   position: relative; z-index: 2;   /* above the proud card */
@@ -2373,30 +2359,29 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
 .md-shot-value { margin-left: 0.4em; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .md-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 1rem; color: var(--fg-muted); font-size: var(--md-small); }
-.md-legend-item { display: inline-flex; align-items: center; gap: 0.4rem; }
+.md-legend-item { display: inline-flex; align-items: center; gap: 0.5rem; }
 .md-legend-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(83, 93, 106, 0.45); }
 /* (The model's dot as in the strips, .md-me.) */
 .md-legend-me {
-  width: 12px; height: 12px; margin: 0 1px 0 2px; border-radius: 50%;
+  width: 12px; height: 12px; border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(var(--shadow-rgb), 0.14);
 }
 
 /* Profile rows, a task's each: name, dot strip, value; under their
    category's name. */
 .md-group { padding-top: 1rem; }
-.md-cat { margin: 0 0 0.1rem; font-size: inherit; font-weight: 600; line-height: 1.3; }
+.md-cat { margin: 0 0 0.125rem; font-size: inherit; font-weight: 600; line-height: 1.3; }
 .md-row {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 6.5rem) 2.5rem;
-  align-items: center; gap: 0.5rem; padding: 0.2rem 0 0;
+  align-items: center; gap: 0.5rem; padding: 0.25rem 0 0;
 }
 .md-row-name { line-height: 1.3; overflow: hidden; }
-/* A task's variant (Bokmål, Nynorsk) after its name past a dot, or on a
-   line of its own when the two don't fit on one: without the dot then (it
-   sits in the name's right padding, pulled there by its negative margin;
-   at a line's start it falls left of the name's box, which clips it). */
-.md-row-title:not(:last-child) { padding-right: 0.8em; }
-.md-row-variant { display: inline-block; color: var(--fg-muted); }
-.md-row-variant::before { content: "·"; display: inline-block; width: 0.8em; margin-left: -0.8em; text-align: center; }
+/* A task's variant (Bokmål, Nynorsk) after its name past a dot. All inline
+   and with no space between them, so the variant can't part from the name's
+   last word: a name too long for its line wraps at a space in the name,
+   never leaving the variant on a line of its own. */
+.md-row-variant { color: var(--fg-muted); }
+.md-row-variant::before { content: "·"; padding: 0 0.25em; }
 .md-row-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .md-strip { position: relative; height: 14px; contain: layout style; }
 .md-strip::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--border-light); }
@@ -2423,7 +2408,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .md-row {
     grid-template-columns: minmax(0, 1fr) 2.6rem;
     grid-template-areas: "name value" "strip value";
-    row-gap: 0.1rem; padding: 0.35rem 0;
+    row-gap: 0.125rem; padding: 0.25rem 0;
   }
   .md-row-name { grid-area: name; }
   .md-strip { grid-area: strip; }
@@ -2431,7 +2416,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   /* A category's rows set well apart from the ones before, more than a row
      from the row before. (Here only: the wider panel's two columns of
      categories start level.) */
-  .md-group { padding-top: 1.6rem; }
+  .md-group { padding-top: 1.5rem; }
   .md-group:first-child { padding-top: 0.75rem; }
 }
 
@@ -2451,11 +2436,11 @@ button.md-row {
   -webkit-tap-highlight-color: transparent;
 }
 button.md-row::before {
-  content: ""; position: absolute; z-index: -1; inset: 0 -0.45rem -0.2rem; border-radius: 6px;
+  content: ""; position: absolute; z-index: -1; inset: 0 -0.5rem -0.25rem; border-radius: 6px;
   transition: background-color 0.15s;
 }
 @media (max-width: 640px), (min-width: 1180px) {
-  button.md-row::before { inset: 0 -0.45rem; }   /* (the row's padding, above and below, is its own) */
+  button.md-row::before { inset: 0 -0.5rem; }   /* (the row's padding, above and below, is its own) */
 }
 button.md-row .md-row-name { color: var(--fg); transition: color 0.15s; }
 button.md-row .md-row-variant { color: inherit; opacity: 0.75; }
@@ -2488,7 +2473,7 @@ button.md-row:active::before { background: var(--accent-light); }
    ──────────────────────────────────────────────────────────── */
 
 .task-view {
-  --md-small: 0.75rem; --md-big: 1.15rem;
+  --md-small: 0.75rem; --md-big: 0.9rem;
   position: fixed; inset: 0; z-index: 950;   /* over the drawer (850), under the tooltip (1000) */
   font-family: var(--font-sans); font-size: 0.82rem; line-height: 1.45; color: var(--fg);
 }
@@ -2510,15 +2495,15 @@ button.md-row:active::before { background: var(--accent-light); }
    full sheet width and the scrollbar starts below it. */
 .tv-head {
   flex: none; position: relative; z-index: 3; display: flex; align-items: center; gap: 0.75rem;
-  padding: 1.1rem 1.4rem 0.9rem 1.75rem; background: var(--surface); border-bottom: 1px solid var(--border-light);
+  padding: 1rem 1.5rem 1rem 1.75rem; background: var(--surface); border-bottom: 1px solid var(--border-light);
 }
 .tv-head .org-badge { flex: none; width: 2rem; height: 2rem; }
 .tv-title {
-  flex: 1; min-width: 0; margin: 0; font-family: var(--font-serif); font-weight: 700;
+  flex: 1; min-width: 0; margin: 0; font-weight: 700;
   font-size: var(--md-big); line-height: 1.25; color: var(--fg);
 }
 /* The task's source dataset, under its description. */
-.tv-source { margin: 0.45rem 0 0; color: var(--fg-muted); font-size: var(--md-small); }
+.tv-source { margin: 0.5rem 0 0; color: var(--fg-muted); font-size: var(--md-small); }
 
 .tv-body {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none;
@@ -2531,26 +2516,25 @@ button.md-row:active::before { background: var(--accent-light); }
 .tv-desc { margin: 0; color: var(--fg-muted); max-width: 50rem; }
 .task-view .md-shots {
   display: flex;
-  width: calc(100% - 2 * var(--rail-step));
-  max-width: calc(24rem - 2 * var(--rail-step));
-  margin: calc(0.35rem + var(--rail-step)) var(--rail-step) var(--rail-step);
+  width: 100%; max-width: 24rem;
+  margin: calc(0.25rem + var(--rail-step)) 0 var(--rail-step);
 }
 .tv-section { padding-top: 0.5rem; }
 .tv-h { margin: 0; font-size: inherit; font-weight: 600; }
-.tv-note { margin: 0.15rem 0 0; color: var(--fg-muted); font-size: var(--md-small); }
+.tv-note { margin: 0.125rem 0 0; color: var(--fg-muted); font-size: var(--md-small); }
 .tv-note .md-legend-item { display: inline-flex; vertical-align: baseline; }
 
 /* A row of scores: name, every model's dot (the model's with its 95%
    interval), value; a subtask's description under it. */
 .tv-row {
   display: grid; grid-template-columns: 6.8rem minmax(0, 1fr) 2.75rem;
-  align-items: center; gap: 0.1rem 0.75rem; padding-top: 0.45rem;
+  align-items: center; gap: 0.125rem 0.75rem; padding-top: 0.5rem;
 }
-.tv-parts .tv-row { grid-template-columns: 7.5rem minmax(0, 1fr) 2.75rem; padding-top: 0.6rem; }
+.tv-parts .tv-row { grid-template-columns: 7.5rem minmax(0, 1fr) 2.75rem; padding-top: 0.5rem; }
 .tv-row-name { white-space: nowrap; }
 .tv-prompts .tv-row-name { font-weight: 600; }
 .tv-best {
-  display: inline-block; margin-left: 0.35rem; padding: 0.05em 0.4em;
+  display: inline-block; margin-left: 0.25rem; padding: 0.05em 0.4em;
   border-radius: 999px; background: var(--accent-light);
   font-size: 0.68rem; font-weight: 600; line-height: 1.35;
   color: var(--interactive-hover); vertical-align: 0.04em;
@@ -2562,7 +2546,7 @@ button.md-row:active::before { background: var(--accent-light); }
 .tv-strip .md-me { transition: none; }
 .tv-ci { position: absolute; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; opacity: 0.45; }
 .tv-legend-me {
-  position: relative; width: 22px; height: 10px; margin: 0 1px;
+  position: relative; width: 22px; height: 10px;
 }
 .tv-legend-me::before {   /* its interval */
   content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px;
@@ -2576,10 +2560,10 @@ button.md-row:active::before { background: var(--accent-light); }
 
 /* A prompt: its row of scores over its text, as the model reads it (the
    examples' fields as tags), and what is scored. */
-.tv-prompt + .tv-prompt { margin-top: 0.9rem; padding-top: 0.15rem; border-top: 1px solid var(--border-light); }
-.tv-prompt-text { margin-top: 0.45rem; }
+.tv-prompt + .tv-prompt { margin-top: 1rem; padding-top: 0.125rem; border-top: 1px solid var(--border-light); }
+.tv-prompt-text { margin-top: 0.5rem; }
 .tv-template {
-  padding: 0.55rem 0.75rem; border-radius: 8px; background: var(--bg-subtle); color: var(--fg);
+  padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--bg-subtle); color: var(--fg);
   font-family: var(--font-mono); font-size: var(--md-small); line-height: 1.6;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
@@ -2588,7 +2572,7 @@ button.md-row:active::before { background: var(--accent-light); }
   border: 1px solid rgba(var(--shadow-rgb), 0.14);
   font-family: var(--font-sans); font-weight: 500; white-space: nowrap;
 }
-.tv-scored { margin-top: 0.35rem; color: var(--fg-muted); font-size: var(--md-small); }
+.tv-scored { margin-top: 0.25rem; color: var(--fg-muted); font-size: var(--md-small); }
 .tv-scored .tv-slot { white-space: normal; }
 .tv-option { color: var(--fg); font-family: var(--font-mono); }
 
@@ -2598,7 +2582,7 @@ button.md-row:active::before { background: var(--accent-light); }
    (task-detail.js placeList). */
 .tv-side { position: sticky; top: 0; padding-top: 1.25rem; align-self: start; }
 .tv-ranking { padding-top: 0; }
-.tv-rank-list { position: relative; margin: 0.5rem -0.4rem 0; overflow-y: auto; }
+.tv-rank-list { position: relative; margin: 0.5rem -0.5rem 0; overflow-y: auto; }
 /* Its ends fade where it scrolls on. */
 .tv-rank-list.fade-top { -webkit-mask-image: linear-gradient(transparent, #000 1.5rem); mask-image: linear-gradient(transparent, #000 1.5rem); }
 .tv-rank-list.fade-bottom { -webkit-mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent); mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent); }
@@ -2624,7 +2608,7 @@ button.md-row:active::before { background: var(--accent-light); }
 }
 .tv-rank-row {
   display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) 2.5rem;
-  align-items: center; gap: 0.6rem; height: 1.4rem; padding: 0 0.4rem; border-radius: 5px;
+  align-items: center; gap: 0.5rem; height: 1.5rem; padding: 0 0.5rem; border-radius: 5px;
 }
 .tv-rank-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Another model's row: a link to its details of the task (the page's
@@ -2674,7 +2658,7 @@ button.tv-rank-row:active { background: var(--accent-light); }
 
 /* The drawer's score on a page with one setting (no shots to pick), in
    the scores' tabular figures. */
-.md-score { margin-top: 0.1rem; font-size: var(--md-big); font-weight: 600; font-variant-numeric: tabular-nums; }
+.md-score { margin-top: 0.125rem; font-size: var(--md-big); font-weight: 600; font-variant-numeric: tabular-nums; }
 .md-score[hidden], .model-detail .md-shots[hidden], .md-headline[hidden] { display: none; }
 
 /* The mean grade ± its 95% interval (in one size) beside the judge's
@@ -2683,12 +2667,12 @@ button.tv-rank-row:active { background: var(--accent-light); }
    as a bar. */
 .tv-judged { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 3rem; }
 .tv-label { color: var(--fg-muted); font-size: var(--md-small); }
-.tv-score-line { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 0.1rem; }
+.tv-score-line { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 0.125rem; }
 .tv-score-value { font-size: var(--md-big); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tv-score-ci { color: var(--fg-muted); font-size: var(--md-big); font-variant-numeric: tabular-nums; }
 .tv-grades { width: min(100%, 27rem); margin: 0; }
-.tv-rubric { display: grid; gap: 0.1rem; margin-top: 0.3rem; }
-.tv-rubric-row { display: grid; grid-template-columns: 0.8rem 7.5rem minmax(0, 1fr) 2.6rem; align-items: center; gap: 0.6rem; }
+.tv-rubric { display: grid; gap: 0.125rem; margin-top: 0.25rem; }
+.tv-rubric-row { display: grid; grid-template-columns: 0.8rem 7.5rem minmax(0, 1fr) 2.6rem; align-items: center; gap: 0.5rem; }
 .tv-rubric-grade { color: var(--fg-muted); font-variant-numeric: tabular-nums; }   /* (left: under "Grades") */
 .tv-rubric-name { white-space: nowrap; }
 .tv-rubric-track { position: relative; height: 10px; border-radius: 2px; background: var(--bg-tint); }
@@ -2702,11 +2686,11 @@ button.tv-rank-row:active { background: var(--accent-light); }
    prompt in a line) that opens a list of every example, and ‹ › beside it.
    Slight horizontal bleed keeps scrolled bubble tails and focus rings neatly
    masked behind the bar. */
-.tx-examples > .tv-h { margin-bottom: 0.45rem; }
+.tx-examples > .tv-h { margin-bottom: 0.5rem; }
 .tx-nav {
   position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; gap: 0.75rem;
-  margin: 0 -0.5rem; padding: 0.6rem 0.5rem; background: var(--surface);
+  margin: 0 -0.5rem; padding: 0.5rem; background: var(--surface);
   border-bottom: 1px solid var(--border-light);
   box-shadow: 0 -2px 0 var(--surface);
 }
@@ -2715,8 +2699,8 @@ button.tv-rank-row:active { background: var(--accent-light); }
 .tx-tile[data-points="0"] { box-shadow: inset 0 0 0 1px rgba(var(--shadow-rgb), 0.16); }
 .tx-pick {
   position: relative;
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem;
-  height: var(--control-h); padding: 0 1.6rem 0 0.6rem;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.625rem;
+  height: var(--control-h); padding: 0 1.625rem 0 0.625rem;
   border: 1px solid var(--control-border); border-radius: var(--control-radius);
   background: #ffffff;
   box-shadow: var(--control-shadow); color: var(--fg); font: inherit; text-align: left; cursor: pointer; outline: none;
@@ -2754,15 +2738,15 @@ button.tv-rank-row:active { background: var(--accent-light); }
    concentric with its rows', and out of its button and back the same way). */
 .tx-list {
   position: absolute; z-index: 3; top: calc(100% - 0.15rem); left: 0.5rem; right: 0.5rem;
-  max-height: min(26rem, 60vh); overflow-y: auto; padding: 5px;
-  border: 1px solid var(--popup-border); border-radius: calc(var(--control-radius) + 6px);
+  max-height: min(26rem, 60vh); overflow-y: auto; padding: 4px;
+  border: 1px solid var(--popup-border); border-radius: calc(var(--control-radius) + 5px);
   background: var(--surface); box-shadow: var(--control-popup-shadow);
 }
 .tx-list[hidden] { display: none; }
 .tx-list-row {
   position: relative;
-  display: grid; grid-template-columns: 16px 1.5rem minmax(0, 1fr); align-items: center; gap: 0.6rem;
-  padding: 0.34rem 1.85rem 0.34rem 0.6rem; border-radius: var(--control-radius); cursor: pointer;
+  display: grid; grid-template-columns: 16px 1.5rem minmax(0, 1fr); align-items: center; gap: 0.625rem;
+  padding: 0.375rem 1.875rem 0.375rem 0.625rem; border-radius: var(--control-radius); cursor: pointer;
   transition: background-color 0.1s, color 0.1s;
 }
 .tx-list-n { color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
@@ -2777,7 +2761,7 @@ button.tv-rank-row:active { background: var(--accent-light); }
   pointer-events: none;
 }
 .tx-list-row.active { color: var(--accent-hover); background: var(--bg-active); }
-.tx-steps { flex: none; display: flex; gap: 0.35rem; }
+.tx-steps { flex: none; display: flex; gap: 0.25rem; }
 .tx-step {
   display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0;
   border: 1px solid var(--control-border); border-radius: 50%; background: #ffffff;
@@ -2818,14 +2802,14 @@ button.tv-rank-row:active { background: var(--accent-light); }
 .tx-bubble {
   position: relative; isolation: isolate;
   width: fit-content; min-width: 0; max-width: 80%;
-  padding: 0.45rem 0.85rem; border-radius: 18px;
+  padding: 0.5rem 0.75rem; border-radius: 18px;
   background: var(--bubble); line-height: 1.45; text-align: left;
 }
 .tx-me .tx-bubble { margin-left: auto; }
 .tx-asked { --bubble: var(--bg-tint); }
 .tx-said { --bubble: var(--me, #475569); color: #fff; }
-.tx-thought { --bubble: var(--me-tint, var(--bg-hover)); margin-top: 0.35rem; }
-.tx-reasoning + * { margin-top: 0.35rem; }
+.tx-thought { --bubble: var(--me-tint, var(--bg-hover)); margin-top: 0.25rem; }
+.tx-reasoning + * { margin-top: 0.25rem; }
 /* A tail: a piece of the bubble's colour round its bottom corner, its
    inner curve cut out by the sheet's surface colour. */
 .tx-tailed::before, .tx-tailed::after { content: ""; position: absolute; bottom: 0; height: 18px; }
@@ -2854,11 +2838,11 @@ button.tv-rank-row:active { background: var(--accent-light); }
 @media (hover: hover) {
   .tx-said .markdown a:hover { color: #fff; text-decoration-color: #fff; }
 }
-.tx-response { margin-top: 0.3rem; }
+.tx-response { margin-top: 0.25rem; }
 .tx-response > .tx-note { text-align: right; }   /* (loading) */
 .tx-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .tx-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tx-note { margin: 0.35rem 0 0; color: var(--fg-muted); }
+.tx-note { margin: 0.25rem 0 0; color: var(--fg-muted); }
 .tx-grade { display: flex; align-items: center; gap: 0.5rem; }
 .tx-grade-text { font-weight: 600; }
 .tx-pips { display: inline-flex; gap: 2px; }
@@ -2868,21 +2852,21 @@ button.tv-rank-row:active { background: var(--accent-light); }
 .tx-pip.on:nth-child(3) { background: var(--g3); }
 .tx-pip.on:nth-child(4) { background: var(--g4); }
 .tx-pip.on:nth-child(5) { background: var(--g5); }
-.tx-ref-item { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); margin-top: 0.2rem; }
+.tx-ref-item { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); margin-top: 0.25rem; }
 .tx-ref-n { color: var(--fg-muted); }
-.tx-ref-items { margin: 0.15rem 0 0; padding-left: 1.2rem; }
+.tx-ref-items { margin: 0.125rem 0 0; padding-left: 1.25rem; }
 
 /* The judge's part: labelled rows under the conversation, between
    hairlines (on a phone, each label over its content). */
-.tx-rows { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); margin: 1.1rem 0 0; border-top: 1px solid var(--border-light); }
-.tx-rows > :is(dt, dd) { margin: 0; padding: 0.55rem 0; border-bottom: 1px solid var(--border-light); }
+.tx-rows { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); margin: 1rem 0 0; border-top: 1px solid var(--border-light); }
+.tx-rows > :is(dt, dd) { margin: 0; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light); }
 .tx-rows > dt { color: var(--fg-muted); }
 .tx-rows > dd { min-width: 0; }
 @media (max-width: 640px) {
   .tx-rows { grid-template-columns: minmax(0, 1fr); }
   .tx-rows > dt { padding-bottom: 0; border-bottom: 0; }
 }
-.tx-other-body .tx-rows { margin-top: 0.6rem; }
+.tx-other-body .tx-rows { margin-top: 0.5rem; }
 
 /* A long reference's start: about 12 lines, fading out. */
 .tx-clamped {
@@ -2906,7 +2890,7 @@ button.tv-rank-row:active { background: var(--accent-light); }
 
 /* The reasoning, folded: a chevron says it unfolds. */
 .tx-reasoning-sum {
-  display: inline-flex; align-items: center; gap: 0.45rem;
+  display: inline-flex; align-items: center; gap: 0.5rem;
   color: var(--fg); cursor: pointer; list-style: none;
   transition: color 0.15s;
 }
@@ -2927,19 +2911,19 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
 /* A response's Markdown (markdown.js), in the view's type: headings are
    bold text, code is tinted. */
 .markdown { overflow-wrap: anywhere; }
-.markdown :is(p, ul, ol, pre, blockquote, .markdown-table) { margin: 0.55rem 0 0; }
+.markdown :is(p, ul, ol, pre, blockquote, .markdown-table) { margin: 0.5rem 0 0; }
 .markdown > :first-child { margin-top: 0; }   /* (after the rule above: the same specificity) */
-.markdown .markdown-heading { margin-top: 0.8rem; font-weight: 600; }
-.markdown :is(ul, ol) { padding-left: 1.35rem; }
-.markdown li + li { margin-top: 0.2rem; }
+.markdown .markdown-heading { margin-top: 0.75rem; font-weight: 600; }
+.markdown :is(ul, ol) { padding-left: 1.25rem; }
+.markdown li + li { margin-top: 0.25rem; }
 .markdown li > :first-child { margin-top: 0; }
-.markdown li > :is(ul, ol) { margin-top: 0.2rem; }
+.markdown li > :is(ul, ol) { margin-top: 0.25rem; }
 .markdown :is(pre, code) { font: inherit; }
 .markdown code { padding: 0.05em 0.3em; border-radius: 4px; background: var(--bg-hover); }
 .markdown pre { padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--bg-subtle); white-space: pre-wrap; }
 .markdown pre code { padding: 0; background: none; }
 .markdown blockquote { margin-left: 0; margin-right: 0; padding-left: 0.75rem; border-left: 2px solid var(--border); color: var(--fg-muted); }
-.markdown hr { height: 0; margin: 0.8rem 0; border: 0; border-top: 1px solid var(--border-light); }
+.markdown hr { height: 0; margin: 0.75rem 0; border: 0; border-top: 1px solid var(--border-light); }
 .markdown strong { font-weight: 600; }
 .markdown del { color: var(--fg-muted); }
 .markdown a {
@@ -2955,22 +2939,22 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
 }
 .markdown .markdown-table { max-width: 100%; overflow-x: auto; }
 .markdown table { border-collapse: collapse; }
-.markdown :is(th, td) { padding: 0.25rem 0.6rem; border: 1px solid var(--border-light); text-align: left; vertical-align: top; }
+.markdown :is(th, td) { padding: 0.25rem 0.5rem; border: 1px solid var(--border-light); text-align: left; vertical-align: top; }
 .markdown th { font-weight: 600; background: var(--bg-subtle); }
 
 /* The other models' grades, each unfolding into its response: the names
    are the page's links (accent at rest; on hover the hairline underline
    and the row's tint, as the drawer's task names), no chevron. */
 .tx-others { margin-top: 1.75rem; }
-.tx-others > .tv-h { margin-bottom: 0.3rem; }
+.tx-others > .tv-h { margin-bottom: 0.25rem; }
 .tx-other-sum {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto 1rem; align-items: center; gap: 0.6rem;
-  padding: 0.3rem 0.4rem; margin: 0 -0.4rem; border-radius: 5px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 1rem; align-items: center; gap: 0.5rem;
+  padding: 0.25rem 0.5rem; margin: 0 -0.5rem; border-radius: 5px;
   color: var(--fg); cursor: pointer; list-style: none;
   transition: background-color 0.12s, color 0.15s;
 }
 .tx-other-sum::-webkit-details-marker { display: none; }
-.tx-other-name { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+.tx-other-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .tx-other-title {
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   text-decoration: underline;
@@ -2986,7 +2970,7 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
   .tx-other-sum:hover .tx-other-title { text-decoration-color: currentColor; }
 }
 .tx-other-sum:focus-visible { outline: none; background: var(--bg-hover); box-shadow: inset 0 0 0 2px var(--focus-ring); }
-.tx-other-body { padding: 0.35rem 0 1.1rem 1.15rem; }
+.tx-other-body { padding: 0.25rem 0 1rem 1rem; }
 .tx-other-body .tx-response { margin-top: 0; }
 
 /* A narrower window: the list under the prompts. */
@@ -2997,10 +2981,10 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
 /* A phone: the whole screen, the content on the page's column. */
 @media (max-width: 640px) {
   .tv-sheet { inset: 0; border: 0; border-radius: 0; }
-  .tv-head { padding: 0.9rem 1rem 0.75rem 1.25rem; }
+  .tv-head { padding: 1rem 1rem 0.75rem 1.25rem; }
   .tv-body { padding: 0 1.25rem 2rem; }
   .tv-main { padding-top: 1rem; }
-  .tv-row { grid-template-columns: 6.25rem minmax(0, 1fr) 2.5rem; gap: 0.1rem 0.6rem; }
+  .tv-row { grid-template-columns: 6.25rem minmax(0, 1fr) 2.5rem; gap: 0.125rem 0.5rem; }
   .tv-parts .tv-row { grid-template-columns: 6.75rem minmax(0, 1fr) 2.5rem; }
   .tv-rank-row { grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 2.4rem; }
   .tx-bubble { max-width: 88%; }
@@ -3059,3 +3043,116 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
     .comparison-page .picker-module { border-radius: 0; }
   }
 }
+
+/* ────────────────────────────────────────────────────────────
+   Optical alignment. Where text shares a vertical line with an edge (a
+   box, a rule, a circle, the chart's axis figures), the text is pulled
+   left by the side bearing of a straight stem, so its stems stand on the
+   line; round and pointed letters (C, O, T, A) then reach a little past
+   it, as the typeface itself spaces them. A circle on a line reaches past
+   it by 3% of its width (it touches the line in a single point), and
+   figures and icons at a right edge end on it (the figures' right side
+   bearing). The bearings, in ems of the text's own size, measured from
+   the rendered glyphs (H and n; the tabular figures 0–9):
+     Mona Sans 400 0.08 · 500 0.075 · 600 0.07 · 700 0.066
+     Hubot Sans 800 (the chart's title) 0.05 · tabular figures 0.045 left,
+     0.04 right.
+   Each is an offset (position: relative, or translate), never a margin:
+   the layout stays as it is. (A negative margin narrows a box sized to its
+   content — a control's group — and moves what follows it.)
+   Text inside a control (a button's or a dropdown's label) keeps to its
+   box: the box is what lines up.
+   ──────────────────────────────────────────────────────────── */
+:root {
+  --hang-400: -0.08em;
+  --hang-500: -0.075em;
+  --hang-600: -0.07em;
+  --hang-700: -0.066em;
+  --hang-display: -0.05em;
+  --hang-figures: -0.045em;
+  --hang-figures-end: 0.04em;
+}
+
+/* The page's column: the header's title, the chart's title and its
+   description, the controls' labels (not those after a checkbox), the
+   About panel's text (its formulas and citation are boxes), the footer. */
+header.dashboard-header .header-titles > h1,
+.about-inline > summary:has(h1),
+.about-section :is(h2, h3) { position: relative; left: var(--hang-700); }
+.chart-title-details > summary { position: relative; left: var(--hang-display); }
+.chart-description,
+.chart-signals,
+.about-section p:not(.about-formula),
+footer.dashboard-footer { position: relative; left: var(--hang-400); }
+.control-group > label:not(.size-filter-label, .fully-open-label) { position: relative; left: var(--hang-500); }
+
+/* The Tasks and Models sections: their titles over the checkboxes and
+   rules; the names after a checkbox (categories, tasks), level with the
+   organizations' badges, and a task's description under its name; the
+   legend's column titles over its swatches. */
+.module-name,
+.module-header h3:not(.module-title),
+:is(.task-cat-header, .model-cat-header) > span { position: relative; left: var(--hang-700); }
+.task-row-name,
+.picker-empty,
+.task-description-inline { position: relative; left: var(--hang-400); }
+.picker-more { position: relative; left: var(--hang-600); }
+.org-label .org-badge { translate: -0.6px 0; }
+.task-variants { position: relative; left: 0.6px; }   /* pills: round ends at the rules' end */
+.pl-col-title { position: relative; left: var(--hang-700); }
+/* A URL's drawn underline starts under its first stem, not at its box. */
+.info-card-link .link-text, .info-card-link:hover .link-text,
+.md-link .link-text, .md-link:hover .link-text { background-position-x: 0.08em; background-size: calc(100% - 0.08em) 1px; }
+
+/* The model's details: its badge and the lines beside it; the text under
+   them, on the line of the shots' track, the legend's dot and the dot
+   strips; the values on the track's right end, as is the close button's ×
+   (its round ends 11.4px inside the button, which reaches 12px past the
+   line: whole pixels, as the icon is drawn on them). */
+.md-head .org-badge { translate: -1px 0; }
+.md-titles,
+.md-desc,
+.md-label,
+.md-row-name { position: relative; left: var(--hang-400); }
+.md-cat { position: relative; left: var(--hang-600); }
+.md-score { position: relative; left: var(--hang-figures); }
+.md-legend-me { translate: -0.36px 0; }
+.md-row-value { position: relative; left: var(--hang-figures-end); }
+.md-close { position: relative; left: 6px; }
+
+/* A task's details: the same, and its prompts' boxes and rules; the ×
+   ends on the body's right line, 4px in from the head's. */
+.tv-head .md-close { left: 2px; }
+.tv-head .org-badge { translate: -1px 0; }
+.tv-title { position: relative; left: var(--hang-700); }
+.tv-desc,
+.tv-source,
+.tv-note,
+.tv-label,
+.tv-scored,
+.tv-row-note,
+.tv-rank-name { position: relative; left: var(--hang-400); }
+.tv-h,
+.tv-prompts .tv-row-name,
+.tv-rank-me .tv-rank-name { position: relative; left: var(--hang-600); }
+/* A prompt's text in its box: its stems on the box's inner line, where a
+   field's tag starting a line has its edge (Mona Sans Mono's stem: 0.085em;
+   the text's width as it was). */
+.tv-template { padding-left: calc(0.75rem - 0.085em); padding-right: calc(0.75rem + 0.085em); }
+.tv-template .tv-slot { translate: 0.085em 0; }
+.tv-parts .tv-row-name { position: relative; left: var(--hang-400); }
+.tv-score-value { position: relative; left: var(--hang-figures); }
+:is(.tv-row-value, .tv-rank-value, .tx-other-grade) { position: relative; left: var(--hang-figures-end); }
+/* The examples' labelled rows: the labels' text on the rules' start (the
+   rules stay; the labels' column has its own width), the answers' text on
+   their column's (a grade's pips are boxes). */
+.tx-rows > dt { text-indent: var(--hang-400); }
+.tx-rows > dd > :is(.tx-text, .tx-ref),
+.tx-rows > dd > .markdown > :is(p, .markdown-heading) { position: relative; left: var(--hang-400); }
+.tx-steps { position: relative; left: 0.84px; }       /* the › circle at the right edge */
+/* A bubble's tail ends in a point, 7px out from the bubble: the point just
+   past the line (the bubble 6.5px in); on the model's side "Reasoning"'s
+   last letter ends on the bubbles' edge. */
+.tx-them .tx-bubble { left: -1.5px; }
+.tx-me .tx-bubble { left: 1.5px; }
+.tx-me .tx-reasoning-sum { position: relative; left: calc(1.5px + 0.05em); }

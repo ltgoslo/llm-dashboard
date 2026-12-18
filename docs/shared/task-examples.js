@@ -224,11 +224,11 @@ function endings(r, limit) {
   const out = [];
   const tokens = limit ? `${limit.toLocaleString("en")}-token` : "token";
   if (r.judge_auto === "no_answer") {
-    out.push(`No answer: the model was still reasoning at its ${tokens} limit (graded 0, without the judge).`);
+    out.push(`No answer: the model was still reasoning at its ${tokens} limit (graded 0, without the judge)`);
   } else if (r.finish_reason === "length") {
-    out.push(`Cut off at the ${tokens} limit.`);
+    out.push(`Cut off at the ${tokens} limit`);
   }
-  if (r.judged_response_cut) out.push("Too long for the judge, who read only its first 16,000 characters.");
+  if (r.judged_response_cut) out.push("Too long for the judge, who read only its first 16,000 characters");
   return out;
 }
 
@@ -274,7 +274,7 @@ function judgePart(r, { graded, reference }) {
 function fillResponse(box, file, i, model, { graded = false, reference = null } = {}) {
   const r = file?.examples?.[i];
   if (!r) {
-    box.replaceChildren(el("p", "tx-note", "This response could not be loaded."));
+    box.replaceChildren(el("p", "tx-note", "This response could not be loaded"));
     return;
   }
   const msg = el("div", "tx-me");
@@ -285,7 +285,7 @@ function fillResponse(box, file, i, model, { graded = false, reference = null } 
   }
   const answer = r.judge_auto === "no_answer" ? null : r.answer ?? "";
   if (answer?.trim()) msg.append(bubble("tx-said", fullText(answer, "tx-answer")));
-  else if (answer != null) msg.append(el("p", "tx-note", "An empty response."));
+  else if (answer != null) msg.append(el("p", "tx-note", "An empty response"));
   for (const note of endings(r, model.maxTokens)) msg.append(el("p", "tx-note", note));
 
   const judge = judgePart(r, { graded, reference });

@@ -95,6 +95,17 @@ export function chartColumnEdge(chartEl = document.getElementById("chart")) {
 /** Plotly ends a y axis's numbers this far (px) short of its plot. */
 const Y_TICK_PAD_PX = 1;
 
+/** The numbers' figures' left side bearing (0.045em of Mona Sans 500's
+ *  tabular figures, style.css --hang-figures): the widest numbers hang
+ *  into the margin by it, so that their ink, not their box, starts at the
+ *  column's edge (optical alignment, as the page's text on its edges). */
+const Y_FIGURE_HANG_PX = 0.045 * Y_TICK_FONT.size;
+
+/** A straight stem's left side bearing in Mona Sans, in ems, by weight
+ *  (style.css --hang-400 to --hang-700): names on a y axis hang by it. */
+const STEM_BEARING_EM = { 400: 0.08, 500: 0.075, 600: 0.07, 700: 0.066 };
+const stemBearingPx = (font = {}) => (STEM_BEARING_EM[font.weight] ?? STEM_BEARING_EM[400]) * (font.size || 12);
+
 /** The labels of the ticks Plotly gives a linear axis over `range` on a
  *  plot `lengthPx` long, as it chooses them: a tick per 40px or more, 4 to
  *  9 steps, the step the first of 2, 5 and 10 × a power of ten above the
@@ -122,11 +133,45 @@ let yMeasureCtx = null;
  *  `yRange` on a plot `plotHeightPx` tall — flush with the page's column
  *  (`edge`, chartColumnEdge), right-aligned: the widest, with the most
  *  figures (1, 2 or 3, and a sign or a point), starts at the column's
- *  edge. Plotly rounds the margin to the pixel; alignYNumbers shifts the
- *  numbers by the rest. */
+ *  edge, less its figures' bearing (Y_FIGURE_HANG_PX). Plotly rounds the
+ *  margin to the pixel; alignYNumbers shifts the numbers by the rest. */
 export function measureYAxisMarginLeft(yRange, plotHeightPx, edge = chartColumnEdge()) {
   const labels = plotlyTickLabels(yRange, plotHeightPx);
-  return Math.round(edge + yNumbersWidth(labels.length ? labels : ["00"]) + Y_TICK_PAD_PX);
+  return Math.round(edge - Y_FIGURE_HANG_PX + yNumbersWidth(labels.length ? labels : ["00"]) + Y_TICK_PAD_PX);
+}
+
+/** The left margin that sets a y axis's names — `lines`, a name's on two
+ *  lines each, in `font` ({size, weight}), right-aligned `standoff` px
+ *  (Plotly's ticklabelstandoff) short of the plot — flush with the page's
+ *  column: the widest starts at its edge, less a stem's bearing. Rounded
+ *  as Plotly rounds it; alignYNumbers shifts the names by the rest. */
+export function measureYNamesMarginLeft(lines, font, standoff, edge = chartColumnEdge()) {
+  return Math.round(edge + Math.max(0, ...svgTextWidths(lines, font)) - stemBearingPx(font) + Y_TICK_PAD_PX + standoff);
+}
+
+/** The widths (px) of `lines` drawn as SVG text in `font` ({size,
+ *  weight}), as Plotly draws a y axis's names: measured in a hidden SVG.
+ *  (A canvas measures some names up to 2.4px narrower than WebKit's SVG
+ *  text draws them: the two kern differently.) */
+function svgTextWidths(lines, font = {}) {
+  const NS = "http://www.w3.org/2000/svg";
+  try {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("aria-hidden", "true");
+    svg.style.cssText = "position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; visibility: hidden; "
+      + `font: normal ${font.weight || 400} ${font.size || 12}px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
+    const texts = lines.map((s) => {
+      const t = svg.appendChild(document.createElementNS(NS, "text"));
+      t.textContent = s;
+      return t;
+    });
+    document.body.appendChild(svg);
+    const widths = texts.map((t) => t.getComputedTextLength());
+    svg.remove();
+    return widths;
+  } catch (_) {
+    return lines.map((s) => s.length * (font.size || 12) * 0.55);
+  }
 }
 
 /** The width (px) of the widest of a y axis's numbers, in tabular figures
@@ -143,21 +188,37 @@ function yNumbersWidth(labels) {
   return maxW;
 }
 
-/** After a draw: a y axis's numbers start exactly at the page's column.
- *  measureYAxisMarginLeft set them there to the pixel Plotly rounds its
- *  margin to — they end Y_TICK_PAD_PX short of the plot, at that pixel —
- *  and the rest, under a pixel, shifts their layer. (Computed, not
- *  measured: Firefox pads an SVG text's box, and a first draw may come
- *  before the font.) Names on a y axis (the phone's rows) stay where
- *  Plotly sets them. */
+/** After a draw: a y axis's numbers, or names (the phone's rows), start
+ *  exactly at the page's column — their ink: the widest's box hangs by its
+ *  bearing (Y_FIGURE_HANG_PX, STEM_BEARING_EM). measureYAxisMarginLeft
+ *  (measureYNamesMarginLeft) set them there to the pixel Plotly rounds its
+ *  margin to — they end Y_TICK_PAD_PX and the axis's standoff short of
+ *  the plot, at that pixel — and the rest, under a pixel, shifts their
+ *  layer. (Numbers computed, in tabular figures, as a first draw may come
+ *  before the font; names measured as drawn, by their text's length, as
+ *  Firefox pads an SVG text's box.) The bar chart's numbers are
+ *  shapes' labels (comparison.js), the only shapes between the gridlines
+ *  and the bars, their widest starting at the plot's left edge, the
+ *  column's: their layer moves by the bearing, its clip (bar-pan.js) with
+ *  it. */
 function alignYNumbers(chartEl) {
+  chartEl.querySelector(".layer-between > .shapelayer")?.setAttribute("transform", `translate(${(-Y_FIGURE_HANG_PX).toFixed(2)} 0)`);
   const layer = chartEl.querySelector(".yaxislayer-above");
+  const ax = chartEl._fullLayout?.yaxis;
   const plotLeft = chartEl._fullLayout?._size?.l;
-  if (!layer || plotLeft == null) return;
+  if (!layer || !ax || plotLeft == null) return;
   layer.removeAttribute("transform");
-  const labels = [...layer.querySelectorAll(".ytick text")].map((t) => t.textContent.trim());
-  if (!labels.length || !labels.every((s) => /^[−-]?[\d.,]+$/.test(s))) return;
-  const dx = chartColumnEdge(chartEl) + yNumbersWidth(labels) + Y_TICK_PAD_PX - plotLeft;
+  // Each label's lines (Plotly's tspans for a name on two): names as drawn.
+  const parts = [...layer.querySelectorAll(".ytick text")].flatMap((t) => {
+    const lines = t.querySelectorAll("tspan.line");
+    return lines.length ? [...lines] : [t];
+  }).filter((e) => e.textContent.trim());
+  if (!parts.length) return;
+  const lines = parts.map((e) => e.textContent.trim());
+  const reach = lines.every((s) => /^[−-]?[\d.,]+$/.test(s))
+    ? yNumbersWidth(lines) - Y_FIGURE_HANG_PX
+    : Math.max(...parts.map((e) => e.getComputedTextLength())) - stemBearingPx(ax.tickfont);
+  const dx = chartColumnEdge(chartEl) + reach + Y_TICK_PAD_PX + (ax.ticklabelstandoff || 0) - plotLeft;
   if (Math.abs(dx) >= 0.01 && Math.abs(dx) <= 1) layer.setAttribute("transform", `translate(${dx.toFixed(2)} 0)`);
 }
 

@@ -19,7 +19,7 @@ import {
 import {
   makePlotlyConfig, getPlotlyLayout, plotChart,
   computeTickAngle, computeAnnotationFontSize, computeYRange,
-  makeYAxis, makeErrorY, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft,
+  makeYAxis, makeErrorY, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft, measureYNamesMarginLeft,
   hexToRgb, holdBarAnimation, refreshBarHover, tabularText, textWidth,
 } from "./chart.js";
 import {
@@ -1327,8 +1327,8 @@ function syncModelPicker() {
   if (empty) {
     empty.hidden = listedCount > 0;
     const range = sizeRangeText();
-    empty.textContent = searching ? "No model matches the search."
-      : `No ${fullyOpenOnly ? "fully-open " : ""}model${range ? ` within the size range (${range})` : ""}.`;
+    empty.textContent = searching ? "No model matches the search"
+      : `No ${fullyOpenOnly ? "fully-open " : ""}model${range ? ` within the size range (${range})` : ""}`;
   }
 
   const more = document.getElementById("model-show-more");
@@ -2496,12 +2496,12 @@ function taskDetailData(m, task) {
       description: info.description || "",
       headline: { label: capitalize(metric) + (several ? " with its best prompt" : "") + rescaled },
       shots, others,
-      note: file ? scoringNote(about, prompts, shot) : "The task's prompts and scores could not be loaded.",
+      note: file ? scoringNote(about, prompts, shot) : "The task's prompts and scores could not be loaded",
       prompts: promptRows, parts: partRows,
       domain: [lo - pad, hi + pad],
       ranking: {
         title: ranked.length + " models",
-        note: `${shot}-shot${several ? ", each with its best prompt" : ""}.`,
+        note: `${shot}-shot${several ? ", each with its best prompt" : ""}`,
         rows: ranked, ci: bestCI, domain: [barLo, barHi + (barHi - barLo) * 0.02],
       },
     };
@@ -2595,7 +2595,7 @@ function judgedTaskDetailData(m, task) {
         margin: own ? text(normCI({ loDist: Z95 * own[1], hiDist: Z95 * own[1] }, task, undefined, null)?.hiDist) : "",
       },
       grades: mi >= 0 && file.points?.[mi] ? { counts: file.points[mi] } : null,
-      note: file ? "" : "The task's examples and scores could not be loaded.",
+      note: file ? "" : "The task's examples and scores could not be loaded",
       ranking: {
         title: ranked.length + " models",
         note: "",
@@ -3308,11 +3308,10 @@ function renderModelBarsHorizontal(modelNames, { values, ciValues, customdata })
   const rows = modelNames.map((_, i) => i);
   const width = document.getElementById("chart")?.clientWidth || 360;
   const ticktext = wrapRowLabels(labels, width * ROW_NAMES_SHARE);
-  const lineWidths = measureLabels(ticktext.flatMap((t) => t.split("<br>")), ROW_LABEL_FONT, ROW_LABEL_WEIGHT);
-  const margin = {
-    ...H_MARGIN,
-    l: Math.min(Math.ceil(Math.max(0, ...lineWidths)) + ROW_LABEL_GAP_PX + 2, Math.round(width * 0.45)),
-  };
+  // The names' column: the widest line's ink at the page's column.
+  const namesL = measureYNamesMarginLeft(ticktext.flatMap((t) => t.split("<br>")),
+    { size: ROW_LABEL_FONT, weight: ROW_LABEL_WEIGHT }, ROW_LABEL_GAP_PX - 2);
+  const margin = { ...H_MARGIN, l: Math.min(namesL, Math.round(width * 0.45)) };
   setChartHeight(margin.t + margin.b + rows.length * ROW_PX);
   redrawWhenRowFontLoads();
   const fmt = scoreDecimals();

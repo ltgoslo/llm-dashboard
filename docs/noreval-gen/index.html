@@ -25,7 +25,7 @@
             <header class="dashboard-header">
                 <div class="header-titles">
                     <details class="about-inline">
-                        <summary><h1>NorEval 1.1 Instruct Dashboard</h1><span class="about-hint"> – click here for more information</span></summary>
+                        <summary><h1>NorEval 1.1 Instruct Dashboard</h1><span class="about-hint"> – about this dashboard</span></summary>
                         <div class="about-content">
                             <div class="about-section">
                                 <h2>About NorEval</h2>
@@ -49,12 +49,12 @@
                                 <p class="about-formula">$$L = \max_i \ell\!\left(c_i,\, n_i,\, \tfrac{\alpha}{2k}\right), \qquad U = \max_i u\!\left(c_i,\, n_i,\, \tfrac{\alpha}{2}\right)$$</p>
                                 <p>Per-prompt bounds use exact <a href="https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Clopper%E2%80%93Pearson_interval">Clopper&ndash;Pearson</a> quantiles for accuracy / exact-match metrics and a normal approximation with the harness <a href="https://en.wikipedia.org/wiki/Bootstrapping_(statistics)">bootstrap</a> SE for corpus-level metrics (BLEU, ROUGE, chrF, token-F1).</p>
                                 <p><strong>For mean.</strong> Symmetric CI from the <a href="https://en.wikipedia.org/wiki/Welch%E2%80%93Satterthwaite_equation">Welch&ndash;Satterthwaite</a> combination of sampling SE and SD across prompts. <strong>For min:</strong> the mirror image of max, with the Bonferroni correction on the upper bound. <strong>For median:</strong> sampling CI of the prompt that achieved the median; with an even number of prompts the median lies halfway between the two middle prompts, and each bound is the midpoint of theirs.</p>
-                                <p>Three benchmarks (<em>norec_document</em>, <em>norec_sentence</em>, <em>ask_gec</em>) have no harness SE, so we apply the binomial bounds as a coarse placeholder.</p>
+                                <p>Three benchmarks (norec_document, norec_sentence, ask_gec) have no harness SE, so we apply the binomial bounds as a coarse placeholder.</p>
                             </div>
 
                             <div class="about-section">
                                 <h3>Rescaling</h3>
-                                <p>Aggregate views rescale scores before averaging. The default <em>random baseline</em> rescaling maps each score to:</p>
+                                <p>Aggregate views rescale scores before averaging. The default random baseline rescaling maps each score to:</p>
                                 <p class="about-formula">rescaled = (raw &minus; random_baseline) / (max_performance &minus; random_baseline) &times; 100</p>
                                 <p>where 0 = random chance and 100 = perfect performance.</p>
                             </div>

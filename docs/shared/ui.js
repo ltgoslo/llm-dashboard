@@ -168,7 +168,7 @@ const CONTROL_TOOLTIPS = [
   {
     anchor: "#task-select",
     title: "Task",
-    body: "Choose an aggregate across all tasks (by category or by task), a category or language subset, or inspect an individual benchmark.",
+    body: "Choose an aggregate across all tasks (by category or by task), a category or language subset, or inspect an individual benchmark",
   },
   {
     anchor: ".shot-toggle",
@@ -188,12 +188,12 @@ const CONTROL_TOOLTIPS = [
   {
     anchor: "#metric-select",
     title: "Metric",
-    body: "Switch between the evaluation metrics (or subtasks) reported for the selected benchmark.",
+    body: "Switch between the evaluation metrics (or subtasks) reported for the selected benchmark",
   },
   {
     anchor: ".ci-btn",
     title: "Error bands",
-    body: "Show or hide 95% confidence interval bands around each training curve.",
+    body: "Show or hide 95% confidence interval bands around each training curve",
   },
   {
     anchor: "#formulation-select",
