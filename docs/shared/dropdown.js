@@ -19,7 +19,10 @@
 //     'change' event on the native select.
 // The open list is appended to <body> and positioned under the root
 // (fixed), so no ancestor's overflow or clip-path can cut it off; it flips
-// above the root when there is more room there.
+// above the root when there is more room there. It opens out of the root
+// and closes back into it (motion.js popOpen / popClose).
+
+import { popOpen, popClose } from "./motion.js";
 
 let uid = 0;
 
@@ -76,13 +79,16 @@ export function enhanceSelect(select, { tooltip = null } = {}) {
 
   let items = [];   // visible options, in list order: { option, li }
   let active = -1;  // index into items of the highlighted row, -1 when closed
+  let isOpen = false;
+  let opening = null;   // the list's way out of the root, while it lasts
+  let closing = null;   // its way back, while it lasts (then it leaves the page)
   let typed = "";   // type-ahead buffer
   let typedTimer = null;
 
   // ── mirroring the native select ──
 
   function rebuild() {
-    close();
+    close({ instant: true });
     list.innerHTML = "";
     items = [];
     for (const child of select.children) {
@@ -197,12 +203,17 @@ export function enhanceSelect(select, { tooltip = null } = {}) {
     if (overflow > 0) list.style.left = `${Math.max(edge, r.left - overflow)}px`;
   }
 
+  // A scrolling page or a resized window would leave the list behind: it
+  // goes at once.
   function onScroll(e) {
-    if (!list.contains(e.target)) close();
+    if (!list.contains(e.target)) close({ instant: true });
   }
+  const onResize = () => close({ instant: true });
 
   function open() {
-    if (!list.hidden || select.disabled || items.length === 0) return;
+    if (isOpen || select.disabled || items.length === 0) return;
+    closing?.cancel();
+    isOpen = true;
     if (tooltip) tooltip.hide();
     document.body.appendChild(list);
     list.hidden = false;
@@ -212,19 +223,28 @@ export function enhanceSelect(select, { tooltip = null } = {}) {
     const selected = items.findIndex((it) => it.option === current && !current.disabled);
     setActive(selected >= 0 ? selected : enabledIndex(0, +1));
     revealActive();
+    opening = popOpen(root, list);
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
+    window.addEventListener("resize", onResize);
   }
 
-  function close() {
-    if (list.hidden) return;
-    list.hidden = true;
-    list.remove();
+  function close({ instant = false } = {}) {
+    if (!isOpen) return;
+    isOpen = false;
     root.setAttribute("aria-expanded", "false");
     setActive(-1);
     if (tooltip) tooltip.hide();
     window.removeEventListener("scroll", onScroll, true);
-    window.removeEventListener("resize", close);
+    window.removeEventListener("resize", onResize);
+    opening?.cancel();
+    opening = null;
+    const leave = () => {
+      closing = null;
+      list.hidden = true;
+      list.remove();
+    };
+    if (instant) leave();
+    else closing = popClose(root, list, leave);
   }
 
   function commit(index) {
@@ -258,13 +278,13 @@ export function enhanceSelect(select, { tooltip = null } = {}) {
 
   // ── events on the root ──
 
-  root.addEventListener("click", () => (list.hidden ? open() : close()));
-  root.addEventListener("blur", close);
+  root.addEventListener("click", () => (isOpen ? close() : open()));
+  root.addEventListener("blur", () => close());
 
   root.addEventListener("keydown", (e) => {
     const k = e.key;
     const isChar = k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (list.hidden) {
+    if (!isOpen) {
       if (k === "Enter" || k === " " || k === "ArrowDown" || k === "ArrowUp" || isChar) {
         e.preventDefault();
         open();

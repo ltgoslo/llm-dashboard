@@ -26,6 +26,7 @@
 
 import { el } from "./model-detail.js";
 import { renderMarkdown } from "./markdown.js";
+import { popOpen, popClose } from "./motion.js";
 
 const CLAMP_SLACK_PX = 24;   // a text this little taller than its clamp shows whole
 
@@ -418,23 +419,33 @@ function examplePicker(x, ctx) {
     pick.setAttribute("aria-activedescendant", r.id);
   };
   const outside = (e) => { if (!nav.contains(e.target)) close(); };
+  // The list comes out of the picker and goes back into it (motion.js).
+  let isOpen = false, opening = null, closing = null;
   function open() {
+    if (isOpen) return;
+    closing?.cancel();
+    isOpen = true;
     list.hidden = false;
     pick.setAttribute("aria-expanded", "true");
     const r = rows[ctx.at()];
     list.scrollTop = r.offsetTop - (list.clientHeight - r.offsetHeight) / 2;
     setActive(ctx.at());
+    opening = popOpen(pick, list);
     document.addEventListener("pointerdown", outside, true);
   }
   function close() {
-    list.hidden = true;
+    if (!isOpen) return;
+    isOpen = false;
     pick.setAttribute("aria-expanded", "false");
     pick.removeAttribute("aria-activedescendant");
     document.removeEventListener("pointerdown", outside, true);
+    opening?.cancel();
+    opening = null;
+    closing = popClose(pick, list, () => { closing = null; list.hidden = true; });
   }
-  pick.addEventListener("click", () => (list.hidden ? open() : close()));
+  pick.addEventListener("click", () => (isOpen ? close() : open()));
   pick.addEventListener("keydown", (e) => {
-    if (list.hidden) {
+    if (!isOpen) {
       // Closed: ↓ ↑ open the list; ← → Home End step through the examples.
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); return; }
       const to = { ArrowLeft: ctx.at() - 1, ArrowRight: ctx.at() + 1, Home: 0, End: ctx.n - 1 }[e.key];
@@ -453,7 +464,7 @@ function examplePicker(x, ctx) {
     el: nav,
     focus: () => pick.focus(),
     update(i, focus) {
-      if (!list.hidden) close();
+      if (isOpen) close();
       const e = x.list[i];
       pick.replaceChildren(gradeTile(e.points), el("span", "tx-pick-n", `${i + 1} of ${ctx.n}`), el("span", "tx-pick-text", lines[i]));
       pick.title = `Example ${i + 1}: ${gradeText(e.points)}`;

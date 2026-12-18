@@ -64,35 +64,101 @@ export function axisTitleSpec(text) {
   return text ? { text, font: { ...AXIS_TITLE_FONT }, standoff: 12 } : "";
 }
 
-let yMeasureCtx = null;
-/** Estimate the widest y-axis tick label for `yRange` on `plotHeightPx` and
- *  return a left margin large enough that tick numbers sit flush with
- *  `baseLeft` (88px = column left edge on desktop) instead of protruding left
- *  when ticks grow to "100", "−1.5", or "0.45". Never shrinks below `minMargin`. */
-export function measureYAxisMarginLeft(yRange, plotHeightPx, { baseLeft = 88, minMargin = 105 } = {}) {
-  if (!Array.isArray(yRange) || !(yRange[1] > yRange[0])) return minMargin;
-  const [lo, hi] = yRange;
-  const nt = Math.min(9, Math.max(4, (plotHeightPx || 400) / 40)) + 1;
+/** A standalone number in a chart's text (a score over its bar, a tick, a
+ *  shape's label) in tabular figures, as every such value on the page is
+ *  (style.css .num), while digits in words and names stay proportional.
+ *  Plotly gives its text `font-variant: normal`, but sets the style of a
+ *  <span> in it: tabularText for text the page writes, TABULAR_TICKS for
+ *  an axis's own tick labels (a `ticktext` is written as it is). */
+const TABULAR_SPAN = '<span style="font-variant-numeric:tabular-nums">';
+export const tabularText = (s) => TABULAR_SPAN + s + "</span>";
+export const TABULAR_TICKS = { tickprefix: TABULAR_SPAN, ticksuffix: "</span>" };
+
+/** Width (px) of a number in a canvas's font (Mona Sans at `sizePx`) as
+ *  the page draws it, in tabular figures, which a canvas can't set: the
+ *  digits are counted, each 0.6em wide at any weight, and the text between
+ *  them measured (tabular figures don't kern): exact to 0.02px. */
+export function textWidth(ctx, text, sizePx) {
+  const s = String(text);
+  let width = 0;
+  for (const run of s.split(/[0-9]/)) if (run) width += ctx.measureText(run).width;
+  return width + (s.match(/[0-9]/g)?.length ?? 0) * 0.6 * sizePx;
+}
+
+/** Where the page's column starts in the chart's box, which reaches into
+ *  the page's left padding (style.css #chart: by 5.5rem on a wide screen;
+ *  on a phone not at all): where a y axis's numbers start. */
+export function chartColumnEdge(chartEl = document.getElementById("chart")) {
+  return chartEl ? Math.max(0, -parseFloat(getComputedStyle(chartEl).marginLeft) || 0) : 0;
+}
+
+/** Plotly ends a y axis's numbers this far (px) short of its plot. */
+const Y_TICK_PAD_PX = 1;
+
+/** The labels of the ticks Plotly gives a linear axis over `range` on a
+ *  plot `lengthPx` long, as it chooses them: a tick per 40px or more, 4 to
+ *  9 steps, the step the first of 2, 5 and 10 × a power of ten above the
+ *  rough one, from 0 (ticks up to 1e-4 of the range outside it too), with
+ *  as many decimals as the step. */
+function plotlyTickLabels(range, lengthPx) {
+  if (!Array.isArray(range) || !(range[1] > range[0])) return [];
+  const [lo, hi] = range;
+  const nt = Math.min(9, Math.max(4, (lengthPx || 400) / 40)) + 1;
   const rough = (hi - lo) / nt;
-  if (!(rough > 0)) return minMargin;
-  const base = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((m) => m * base).find((s) => s >= rough * (1 - 1e-9)) || rough;
+  const base = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
+  const step = base * ([2, 5, 10].find((m) => m > rough / base) ?? 10);
   const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const slack = (hi - lo) * 1e-4;
   const labels = [];
-  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9; k++) {
+  for (let k = Math.ceil((lo - slack) / step); k * step <= hi + slack; k++) {
     const v = +(k * step).toFixed(decimals + 2);
-    labels.push((v < 0 ? "\u2212" : "") + String(+Math.abs(v).toFixed(decimals)));
+    labels.push((v < 0 ? "−" : "") + String(+Math.abs(v).toFixed(decimals)));
   }
-  if (!labels.length) return minMargin;
+  return labels;
+}
+
+let yMeasureCtx = null;
+/** The left margin that sets a y axis's numbers — those Plotly draws for
+ *  `yRange` on a plot `plotHeightPx` tall — flush with the page's column
+ *  (`edge`, chartColumnEdge), right-aligned: the widest, with the most
+ *  figures (1, 2 or 3, and a sign or a point), starts at the column's
+ *  edge. Plotly rounds the margin to the pixel; alignYNumbers shifts the
+ *  numbers by the rest. */
+export function measureYAxisMarginLeft(yRange, plotHeightPx, edge = chartColumnEdge()) {
+  const labels = plotlyTickLabels(yRange, plotHeightPx);
+  return Math.round(edge + yNumbersWidth(labels.length ? labels : ["00"]) + Y_TICK_PAD_PX);
+}
+
+/** The width (px) of the widest of a y axis's numbers, in tabular figures
+ *  (textWidth): as drawn once the page's font is in, and before. */
+function yNumbersWidth(labels) {
   let maxW = 0;
   try {
     if (!yMeasureCtx) yMeasureCtx = document.createElement("canvas").getContext("2d");
     yMeasureCtx.font = `${Y_TICK_FONT.weight} ${Y_TICK_FONT.size}px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
-    for (const s of labels) maxW = Math.max(maxW, yMeasureCtx.measureText(s).width);
+    for (const s of labels) maxW = Math.max(maxW, textWidth(yMeasureCtx, s, Y_TICK_FONT.size));
   } catch (_) {
-    for (const s of labels) maxW = Math.max(maxW, s.length * Y_TICK_FONT.size * 0.58);
+    for (const s of labels) maxW = Math.max(maxW, s.length * Y_TICK_FONT.size * 0.6);
   }
-  return Math.max(minMargin, baseLeft + Math.ceil(maxW) + 2);
+  return maxW;
+}
+
+/** After a draw: a y axis's numbers start exactly at the page's column.
+ *  measureYAxisMarginLeft set them there to the pixel Plotly rounds its
+ *  margin to — they end Y_TICK_PAD_PX short of the plot, at that pixel —
+ *  and the rest, under a pixel, shifts their layer. (Computed, not
+ *  measured: Firefox pads an SVG text's box, and a first draw may come
+ *  before the font.) Names on a y axis (the phone's rows) stay where
+ *  Plotly sets them. */
+function alignYNumbers(chartEl) {
+  const layer = chartEl.querySelector(".yaxislayer-above");
+  const plotLeft = chartEl._fullLayout?._size?.l;
+  if (!layer || plotLeft == null) return;
+  layer.removeAttribute("transform");
+  const labels = [...layer.querySelectorAll(".ytick text")].map((t) => t.textContent.trim());
+  if (!labels.length || !labels.every((s) => /^[−-]?[\d.,]+$/.test(s))) return;
+  const dx = chartColumnEdge(chartEl) + yNumbersWidth(labels) + Y_TICK_PAD_PX - plotLeft;
+  if (Math.abs(dx) >= 0.01 && Math.abs(dx) <= 1) layer.setAttribute("transform", `translate(${dx.toFixed(2)} 0)`);
 }
 
 /** A number as an export gives it: at most 4 decimals (an integer, a token
@@ -231,12 +297,14 @@ export function getPlotlyLayout(overrides) {
 }
 
 /** The y-axis fragment shared by every dashboard chart: fixed range, grid
- *  lines only (no ticks), zeroline only under z-score normalization. */
+ *  lines only (no ticks), zeroline only under z-score normalization; its
+ *  numbers in tabular figures. */
 export function makeYAxis(range) {
   return {
     title: "", range,
     showgrid: true, gridcolor: GRID_COLOR, zerolinecolor: "#cbd4df", automargin: false, ticks: "", ticklen: 0,
     zeroline: state.currentNormalization === "zscore",
+    ...TABULAR_TICKS,
   };
 }
 
@@ -382,9 +450,21 @@ function refreshBarDomCache(chartEl) {
         rawIdx: +(el.getAttribute("data-index") ?? j),
       }))
     : [];
-  const cache = { bars, N, refWidth: bars[0].rect.width, logos, xticks, errorbars, annPerModel, annotations };
+  const cache = { bars, N, refWidth: bars[0].rect.width, logos, xticks, errorbars, annPerModel, annotations,
+    origin: chartEl._natOrigin || null };
   chartEl._barDomCache = cache;
   return cache;
+}
+
+/** The point (x, y) on the screen now, put where it was on the screen when
+ *  the chart's resting geometry was measured (`origin`: the chart's corner
+ *  then). The page can move the chart without a redraw — a scroll, a
+ *  section opened above it — and the bars and markers with it: measured
+ *  places and the pointer are compared in the one frame. */
+function asMeasured(chartEl, origin, x, y) {
+  if (!origin) return { x, y };
+  const r = chartEl.getBoundingClientRect();
+  return { x: x - (r.left - origin.left), y: y - (r.top - origin.top) };
 }
 
 // We DO NOT measure inside the hover handler — that path is hostile (an
@@ -406,7 +486,8 @@ function captureNaturalRects(chartEl) {
       el.style.translate = "";
     }
   }
-  // One synchronous layout flush reads every bar's resting rect.
+  // One synchronous layout flush reads every bar's resting rect (and where
+  // the chart was then: asMeasured).
   for (let i = 0; i < barPaths.length; i++) {
     const el = barPaths[i];
     const r = el.getBoundingClientRect();
@@ -415,6 +496,8 @@ function captureNaturalRects(chartEl) {
           width: r.width, height: r.height, cx: (r.left + r.right) / 2 }
       : null;
   }
+  const c = chartEl.getBoundingClientRect();
+  chartEl._natOrigin = { left: c.left, top: c.top };
   if (dirty.length) {
     for (let i = 0; i < dirty.length; i++) {
       const d = dirty[i];
@@ -682,8 +765,9 @@ function attachBarHoverHighlight(chartEl) {
   // a magnified bar's edge it finds nothing, or a neighbour.
   let drawnBar = null, lastMove = null;
 
-  /** The bar drawn under the point (x, y) as the bars are painted now, or
-   *  null. (A column spans its bar's height; the gaps hit nothing.) */
+  /** The bar drawn under the point (x, y) — put where the bars were measured
+   *  (asMeasured) — as the bars are painted now, or null. (A column spans
+   *  its bar's height; the gaps hit nothing.) */
   function drawnBarAt(bars, x, y) {
     for (const b of bars) {
       const i = b.modelIdx;
@@ -866,11 +950,14 @@ function attachBarHoverHighlight(chartEl) {
     }
     const { bars, N, refWidth } = got;
     ensureState(N);
+    // The pointer where the bars were measured (read before this frame's
+    // writes): the page may have moved them since.
+    const at = pointer.active ? asMeasured(chartEl, got.origin, pointer.x, pointer.y) : null;
 
     const boost = popBoost(now);
     const extra = pop ? { col: pop.col, boost } : null;
     const targets = pointer.active || extra
-      ? computeTargets(bars, N, refWidth, pointer.active ? pointer : null, extra)
+      ? computeTargets(bars, N, refWidth, at, extra)
       : { scale: new Array(N).fill(1), shift: new Array(N).fill(0), dist: null, insideBar: null };
 
     // Pre-compute the exit alpha once; per-column alpha (active) interpolates
@@ -892,7 +979,7 @@ function attachBarHoverHighlight(chartEl) {
       maxRes = Math.max(maxRes, Math.abs(targets.shift[i] - curShift[i]));
     }
     paint(got);
-    setDrawnBar(pointer.active ? drawnBarAt(bars, pointer.x, pointer.y) : null);
+    setDrawnBar(pointer.active ? drawnBarAt(bars, at.x, at.y) : null);
 
     if (pointer.active) {
       chartEl.classList.add("hover-active");
@@ -906,7 +993,7 @@ function attachBarHoverHighlight(chartEl) {
       lastT = null;
       if (pointer.active) {
         paint(got);   // rest at the hover pose; idle until the next move
-        setDrawnBar(drawnBarAt(bars, pointer.x, pointer.y));
+        setDrawnBar(drawnBarAt(bars, at.x, at.y));
         updateBold(drawnBar, got);
       } else {
         setDrawnBar(null);
@@ -962,7 +1049,9 @@ function attachBarHoverHighlight(chartEl) {
   /** The model column of the bar drawn under (x, y) now, or -1. */
   chartEl._barColumnAt = (x, y) => {
     const got = gatherBars();
-    const b = got && drawnBarAt(got.bars, x, y);
+    if (!got) return -1;
+    const at = asMeasured(chartEl, got.origin, x, y);
+    const b = drawnBarAt(got.bars, at.x, at.y);
     return b ? b.modelIdx : -1;
   };
 
@@ -1067,7 +1156,8 @@ function attachScatterHoverHighlight(chartEl) {
       idx.set(m.model, list.length);
       list.push({ model: m.model, cx: m.cx / m.n, cy: m.cy / m.n, r: m.r });
     });
-    snap = { list, idx };
+    const c = chartEl.getBoundingClientRect();
+    snap = { list, idx, origin: { left: c.left, top: c.top } };   // (asMeasured)
     dispX = new Float64Array(list.length);
     dispY = new Float64Array(list.length);
     scaleState = new Float64Array(list.length).fill(1);
@@ -1210,12 +1300,14 @@ function attachScatterHoverHighlight(chartEl) {
     // bounded by SCATTER_PEAK_SCALE, giving a slightly "magnetic" grow.
     const W = new Float64Array(N), S = new Float64Array(N), R = new Float64Array(N);
     const reduced = REDUCED_MOTION.matches;
+    // The pointer where the rests were measured: the page may have moved them.
+    const at = pointer.active ? asMeasured(chartEl, snap.origin, pointer.x, pointer.y) : pointer;
     for (let i = 0; i < N; i++) {
       const m = list[i];
       if (pointer.active && !reduced) {
-        const dcRest = Math.hypot(pointer.x - m.cx, pointer.y - m.cy);
+        const dcRest = Math.hypot(at.x - m.cx, at.y - m.cy);
         W[i] = 1 / (1 + (dcRest / sprDenom) ** 2);
-        const dcCur = Math.hypot(pointer.x - (m.cx + dispX[i]), pointer.y - (m.cy + dispY[i]));
+        const dcCur = Math.hypot(at.x - (m.cx + dispX[i]), at.y - (m.cy + dispY[i]));
         const edge = Math.max(0, dcCur - m.r * scaleState[i]);
         const wm = 1 / (1 + (edge / magDenom) ** 2);
         S[i] = 1 + (SCATTER_PEAK_SCALE - 1) * wm;
@@ -1322,8 +1414,22 @@ function ensurePlotEventDispatchers(chartEl) {
   chartEl.on("plotly_click", (d) => chartEl._cbClick?.(d));
   chartEl.on("plotly_unhover", (d) => chartEl._cbUnhover?.(d));
   chartEl.on("plotly_afterplot", () => {
+    dropStaleShapes(chartEl);
+    alignYNumbers(chartEl);
     chartEl._cbLineAfterplot?.();
     chartEl._cbBarRecapture?.();
+  });
+  // (A draw before the page's font: its point and sign measured again.)
+  document.fonts?.addEventListener?.("loadingdone", () => alignYNumbers(chartEl));
+}
+
+/** Plotly (2.35) leaves the shapes a react drops from the layout drawn —
+ *  the bar chart's y numbers and a model's band stayed in the scatter after
+ *  it: remove each one past the layout's own. */
+function dropStaleShapes(chartEl) {
+  const n = chartEl._fullLayout?.shapes?.length ?? 0;
+  chartEl.querySelectorAll(".shapelayer > .shape-group[data-index]").forEach((g) => {
+    if (+g.getAttribute("data-index") >= n) g.remove();
   });
 }
 

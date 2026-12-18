@@ -8,6 +8,7 @@
 import { state } from "./state.js";
 import { METRIC_DISPLAY, capitalize, compareCategories } from "./core.js";
 import { defaultTaskDisplayName } from "./ui.js";
+import { reducedMotion, EASE_OUT, foldSection } from "./motion.js";
 
 // Phones: narrow screens, and touch screens too short for the desktop
 // layout (a phone held sideways). They get the phone layout — horizontal
@@ -21,18 +22,24 @@ export const PHONE_SCREEN = "(max-width: 640px), (max-height: 500px) and (pointe
 
 /** Make each .picker-module's header button fold its section away. The
  *  sections start open, except on a phone, where they would push the page
- *  far below the chart. */
+ *  far below the chart. A section folds to its header and back (motion.js
+ *  foldSection), its toolbar fading along; .collapsed comes on once it has
+ *  folded away. */
 export function initModuleToggles() {
   const narrow = window.matchMedia(PHONE_SCREEN).matches;
   for (const module of document.querySelectorAll(".picker-module")) {
     const button = module.querySelector(".module-toggle");
     if (!button) continue;
-    const setOpen = (open) => {
-      module.classList.toggle("collapsed", !open);
+    const actions = module.querySelector(".module-actions");
+    const setFolded = (folded) => module.classList.toggle("collapsed", folded);
+    let open = !narrow;
+    setFolded(!open);
+    button.setAttribute("aria-expanded", String(open));
+    button.addEventListener("click", () => {
+      open = !open;
       button.setAttribute("aria-expanded", String(open));
-    };
-    setOpen(!narrow);
-    button.addEventListener("click", () => setOpen(module.classList.contains("collapsed")));
+      foldSection(module, open, setFolded, { fade: actions });
+    });
   }
 }
 
@@ -160,6 +167,7 @@ function showInfoCard(anchor, contentFn) {
   describedControl(cardAnchor)?.removeAttribute("aria-describedby");
   cardAnchor = anchor;
   describedControl(anchor)?.setAttribute("aria-describedby", card.id);
+  const appears = card.hidden;
   card.hidden = false;
   // Under the anchor, or above it when there is no room below; inside the
   // viewport either way.
@@ -173,6 +181,17 @@ function showInfoCard(anchor, contentFn) {
   const left = Math.max(pad, Math.min(a.left, window.innerWidth - c.width - pad));
   card.style.left = left + "px";
   card.style.top = Math.max(pad, top) + "px";
+  // A card that appears comes out of its item (one that only changes item
+  // as the pointer moves on stays put).
+  if (appears && !reducedMotion()) {
+    const above = top < a.top;
+    const ox = Math.max(0, Math.min(c.width, a.left + a.width / 2 - left));
+    card.style.transformOrigin = `${ox}px ${above ? "100%" : "0px"}`;
+    card.animate([
+      { opacity: 0, transform: `translateY(${above ? 4 : -4}px) scale(0.96)` },
+      { opacity: 1, transform: "none" },
+    ], { duration: 200, easing: EASE_OUT });
+  }
 }
 
 export function hideInfoCard() {

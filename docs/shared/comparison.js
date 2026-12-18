@@ -20,10 +20,10 @@ import {
   makePlotlyConfig, getPlotlyLayout, plotChart,
   computeTickAngle, computeAnnotationFontSize, computeYRange,
   makeYAxis, makeErrorY, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft,
-  hexToRgb, holdBarAnimation, refreshBarHover,
+  hexToRgb, holdBarAnimation, refreshBarHover, tabularText, textWidth,
 } from "./chart.js";
 import {
-  showTooltip, hideTooltip, populateMetricSelector, hideMetricSelector,
+  showTooltip, hideTooltip, num, populateMetricSelector, hideMetricSelector,
   attachControlTooltips, markAppReady, setChartHeader, defaultTaskDisplayName,
 } from "./ui.js";
 import {
@@ -39,6 +39,7 @@ import { setBarPan, revealBar, refreshBarPan } from "./bar-pan.js";
 import { UrlState } from "./url-state.js";
 import { createModelDetail, DETAIL_DRAWER, detailMotion } from "./model-detail.js";
 import { createTaskDetail } from "./task-detail.js";
+import { createSwing } from "./motion.js";
 
 let CFG = null;            // Dashboard configuration (set in initComparison)
 let plotlyConfig = null;   // Built from CFG.filenamePrefix
@@ -188,8 +189,19 @@ function buildScatterCompositeImages(modelDirs, xs, paperYs, colors, glyph) {
 let currentSizeMin = 6;
 let currentSizeMax = 24;
 // "Filter by model size": on, the chart shows the models in the size range
-// as ranked bars; off, every size, as a size-vs-score scatter plot.
+// as ranked bars; off, every size, as a size-vs-score scatter plot — on a
+// desktop's screen (SCATTER_SCREEN); on a phone or a tablet, as the bars of
+// every size (showsScatter).
 let sizeFilterOn = true;
+/** Screens the scatter plot is drawn on: a desktop's — as wide as the
+ *  drawer's (DETAIL_DRAWER), with a mouse. Not on a phone or a tablet, in
+ *  either orientation, nor in a window as narrow (owner's request). */
+const SCATTER_SCREEN = window.matchMedia(`${DETAIL_DRAWER} and (hover: hover) and (pointer: fine)`);
+/** Whether the chart is the scatter plot: the size filter off, on a
+ *  screen for it. */
+function showsScatter() {
+  return !sizeFilterOn && SCATTER_SCREEN.matches;
+}
 let fullyOpenOnly = false;
 // Whether the URL supplied a valid normalization; otherwise the selection-
 // dependent default applies (autoSetNormalization).
@@ -406,8 +418,8 @@ function exportMetadata() {
     y_axis: judged ? "mean grade from the LLM judge (0–5)"
       : asIs ? getMetricYLabel(sel, metric) + (isRawScaleMetric(metric) ? "" : " (0–100)")
       : scoreScaleText(),
-    // (With the size filter off the chart is a scatter by size.)
-    ...(sizeFilterOn ? {} : { x_axis: "parameters (billions)" }),
+    // (The scatter plot's x axis: the models' sizes.)
+    ...(showsScatter() ? { x_axis: "parameters (billions)" } : {}),
     // Only the settings the page offers.
     ...(hasShots() ? { shot: state.currentShot + "-shot" } : {}),
     ...(document.getElementById("prompt-agg-select") ? { prompt_aggregation: state.currentPromptAgg } : {}),
@@ -780,6 +792,22 @@ function percentToValue(pct) {
     Math.round(Math.exp(logMin + pct / 100 * (logMax - logMin)))));
 }
 
+// The labels under the thumbs swing as they are moved (motion.js
+// createSwing), from the second placement on (not as the page opens).
+const sizeLabelSwing = new Map();   // label element → { swing, pct }
+
+function swingSizeLabel(label, pct, slider) {
+  let entry = sizeLabelSwing.get(label);
+  if (!entry) {
+    entry = { swing: createSwing(label), pct };
+    sizeLabelSwing.set(label, entry);
+    return;
+  }
+  const dx = ((pct - entry.pct) / 100) * slider.clientWidth;
+  entry.pct = pct;
+  if (dx && slider.offsetParent) entry.swing.kick(dx);
+}
+
 function updateRangeSliderUI() {
   const slider = document.getElementById("range-slider");
   if (!slider) return;
@@ -805,8 +833,8 @@ function updateRangeSliderUI() {
   // thumb via translateX(-50%) in style.css — set their `left` here.
   const minLabel = document.getElementById("size-min-label");
   const maxLabel = document.getElementById("size-max-label");
-  if (minLabel) { minLabel.style.left = pctMin + "%"; minLabel.textContent = currentSizeMin + "B"; }
-  if (maxLabel) { maxLabel.style.left = pctMax + "%"; maxLabel.textContent = currentSizeMax + "B"; }
+  if (minLabel) { minLabel.style.left = pctMin + "%"; minLabel.textContent = currentSizeMin + "B"; swingSizeLabel(minLabel, pctMin, slider); }
+  if (maxLabel) { maxLabel.style.left = pctMax + "%"; maxLabel.textContent = currentSizeMax + "B"; swingSizeLabel(maxLabel, pctMax, slider); }
 }
 
 function initRangeSlider() {
@@ -1369,19 +1397,21 @@ function syncSettingsSummary() {
     return select?.selectedOptions?.[0]?.textContent.trim() || "";
   };
   const metricShown = document.getElementById("metric-control")?.style.display !== "none";
+  const sizeRange = hasSizeFilter() && sizeFilterOn ? sizeRangeText() : "";
   const items = [
     hasShots() ? state.currentShot + "-shot" : "",
     chosen("prompt-agg-select"),
     !document.getElementById("norm-select") ? "" : state.currentNormalization === "none" ? "no rescaling" : chosen("norm-select"),
     metricShown ? chosen("metric-select").replace(/ \(default\)$/, "") : "",
-    !hasSizeFilter() ? "" : sizeFilterOn ? sizeRangeText() || "all sizes" : "all sizes (scatter)",
+    !hasSizeFilter() ? "" : sizeRange || (showsScatter() ? "all sizes (scatter)" : "all sizes"),
     fullyOpenOnly ? "fully open" : "",
   ].filter(Boolean);
   // A line may break between the items, not inside one ("8–20B"), and
-  // after a separator, not before it.
+  // after a separator, not before it. The size range is a value, in
+  // tabular figures (as under the slider's thumbs).
   el.replaceChildren(...items.flatMap((text, i) => {
     const span = document.createElement("span");
-    span.className = "settings-summary-item";
+    span.className = "settings-summary-item" + (text === sizeRange ? " num" : "");
     span.textContent = i < items.length - 1 ? text + "\u00a0·" : text;
     return i ? [" ", span] : [span];
   }));
@@ -1438,14 +1468,15 @@ function onChartHover(data) {
   const fmt = scoreDecimals();
   // The interval as the error bar draws it: from the score down by loDist,
   // up by hiDist (not always symmetric).
+  // The score and the interval's bounds in tabular figures (num).
   const ci = obj?.ci;
-  let interval = "";
+  let interval = [];
   if (ci && (ci.loDist > 0 || ci.hiDist > 0)) {
     const lo = Number(value) - (ci.loDist ?? 0), hi = Number(value) + (ci.hiDist ?? 0);
-    interval = ` (95% CI ${lo.toFixed(fmt)}${lo < 0 ? " to " : "–"}${hi.toFixed(fmt)})`;
+    interval = [" (95% CI ", num(lo.toFixed(fmt)), lo < 0 ? " to " : "–", num(hi.toFixed(fmt)), ")"];
   }
-  const score = (isAggregateSelection(state.currentTaskSelection) ? "Average: " : "Score: ")
-    + Number(value).toFixed(fmt) + interval;
+  const score = [isAggregateSelection(state.currentTaskSelection) ? "Average: " : "Score: ",
+    num(Number(value).toFixed(fmt)), ...interval];
   // Titled with the model's name (without a model: pt.x, the bar's position
   // or the model's size).
   const modelDir = obj ? obj.modelDir : null;
@@ -2617,9 +2648,10 @@ function renderChart() {
   setChartLoading(false);
 
   // The size filter off shows every model by size: a scatter plot with size
-  // on a log x-axis. On, ranked bars (panning when they don't all fit,
-  // renderModelBars); the pan controls are off for every other chart.
-  const useScatter = !sizeFilterOn;
+  // on a log x-axis (on a desktop's screen: showsScatter). Else ranked bars
+  // (panning when they don't all fit, renderModelBars); the pan controls
+  // are off for every other chart.
+  const useScatter = showsScatter();
   setBarPan(document.getElementById("chart"), null);
   if (drawerBeside()) setChartCut(0);   // (the renderers cut the chart for the drawer where they need)
 
@@ -2694,7 +2726,7 @@ function scatterXAxis(xs = []) {
     title: axisTitleSpec("Model size (B parameters)"),
     showgrid: true, gridcolor: "#e2e8ef",
     tickvals,
-    ticktext: tickvals.map(formatModelSize),
+    ticktext: tickvals.map((v) => tabularText(formatModelSize(v))),
   };
 }
 
@@ -2748,12 +2780,13 @@ const BAR_BARE_MARGIN_B = 16;
 let barNamesShown = true;   // as last drawn (a resize may change it)
 const TICK_FONT_SIZE = 13;
 
-/** Rendered width (px) of each label in the chart's tick font. */
-function measureLabels(labels, fontSize = TICK_FONT_SIZE, weight = 400) {
+/** Rendered width (px) of each label in the chart's tick font: a name, or
+ *  with `tabular` a number, set in tabular figures (tabularText). */
+function measureLabels(labels, fontSize = TICK_FONT_SIZE, weight = 400, tabular = false) {
   try {
     const ctx = measureLabels.ctx || (measureLabels.ctx = document.createElement("canvas").getContext("2d"));
     ctx.font = `${weight} ${fontSize}px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
-    return labels.map((l) => ctx.measureText(l).width);
+    return labels.map((l) => (tabular ? textWidth(ctx, l, fontSize) : ctx.measureText(l).width));
   } catch (_) {
     return labels.map((l) => l.length * fontSize * 0.55);
   }
@@ -2793,7 +2826,7 @@ function redrawWhenRowFontLoads() {
   if (rowFontAwaited || !document.fonts?.check || document.fonts.check(ROW_FONT)) return;
   rowFontAwaited = true;
   document.fonts.load(ROW_FONT).then(() => {
-    if (!sizeFilterOn || !document.fonts.check(ROW_FONT)) return;
+    if (showsScatter() || !document.fonts.check(ROW_FONT)) return;
     holdBarAnimation();
     renderChart();
   }, () => {});
@@ -2865,6 +2898,13 @@ function bindNarrowScreenListeners() {
     setChartExtraHeight(0);
     renderChart();
   });
+  // The size filter off: the scatter plot on a desktop's screen, the bars
+  // elsewhere (a window resized across, a tablet turned).
+  SCATTER_SCREEN.addEventListener("change", () => {
+    if (sizeFilterOn) return;
+    setChartExtraHeight(0);
+    renderChart();
+  });
   let width = window.innerWidth, timer = null;
   window.addEventListener("resize", () => {
     clearTimeout(timer);
@@ -2873,7 +2913,7 @@ function bindNarrowScreenListeners() {
       width = window.innerWidth;
       setChartExtraHeight(0);
       if (useHorizontalBars() || barPanChanges() || barNamesChange() || drawerBeside()
-          || (sizeFilterOn && (width < 1340 || lastBarMarginL > BAR_MARGIN.l))) renderChart();
+          || (!showsScatter() && (width < 1340 || lastBarRoomPx > 0))) renderChart();
     }, 200);
   });
   // A touch closes the tooltip wherever it lands (a tap shows none:
@@ -2903,7 +2943,7 @@ function bindNarrowScreenListeners() {
  *  (or show more or fewer bars), and one that fits may now have to pan. */
 function barPanChanges() {
   const chart = document.getElementById("chart");
-  if (!chart || !sizeFilterOn) return false;
+  if (!chart || showsScatter()) return false;
   if (chart.classList.contains("bar-pan")) return true;
   return getModelList().length * BAR_SLOT_MIN_PX > chart.clientWidth - BAR_MARGIN.l - BAR_MARGIN.r - barYLabelPx;
 }
@@ -2976,11 +3016,14 @@ function setChartExtraHeight(extra, baseHeight = null) {
   el.style.height = base + extra + "px";
 }
 
-let lastBarMarginL = 105;
+/** The room the first bar's name took on its left, past the y-axis's
+ *  numbers, as last drawn (barView): a resize may change it. */
+let lastBarRoomPx = 0;
 
 /** Vertical bar charts always display model names — on medium viewports
- *  (641–1259px) where side padding is tight, barView dynamically expands
- *  margin.l so the leftmost rotated labels stay inside the viewport. */
+ *  (641–1259px) where side padding is tight, barView moves the first bars
+ *  right, past the y-axis's numbers, so the leftmost rotated labels stay
+ *  inside the viewport. */
 function showBarNames() {
   return true;
 }
@@ -3052,28 +3095,30 @@ function renderModelBars(modelNames, opts) {
   if (chartHeightMode !== "base") setChartExtraHeight(0);
   const baseHeight = (chartEl?.clientHeight || 500) - chartExtraHeight;
   const yTicks = barYTicks(yRange, baseHeight - BAR_MARGIN.t - BAR_MARGIN.b);
-  barYLabelPx = Math.ceil(Math.max(0, ...measureLabels(yTicks.map((tk) => tk.text), Y_TICK_FONT.size, Y_TICK_FONT.weight))) + Y_LABEL_GAP_PX;
+  barYLabelPx = Math.max(0, ...measureLabels(yTicks.map((tk) => tk.text), Y_TICK_FONT.size, Y_TICK_FONT.weight, true)) + Y_LABEL_GAP_PX;
   const asClosed = closed ? barView(labels, closed.width, barNamesShown, barYLabelPx, null, chartLeft) : null;
   if (closed) setChartCut(asClosed.panning ? 0 : chartCovered());
   const cut = closed ? chartCut() > 0 : false;
   const chartWidth = chartEl?.clientWidth || 1200;
-  const view = barView(labels, chartWidth, barNamesShown, barYLabelPx, cut ? asClosed.slotPx : null, chartLeft, cut ? asClosed.margin.l : null);
+  const view = barView(labels, chartWidth, barNamesShown, barYLabelPx, cut ? asClosed.slotPx : null, chartLeft, cut ? asClosed.room : null);
   const { tickAngle, labelShift, margin, lead } = view;
-  lastBarMarginL = margin.l;
+  lastBarRoomPx = view.room - barYLabelPx;
   setChartExtraHeight(margin.b - BAR_MARGIN.b, baseHeight);
   // (At the start, barViewStart stays -Infinity: the start of this layout,
   // whose lead may differ from the last one's.)
   const viewStart = view.panning ? Math.min(Math.max(-lead, barViewStart), labels.length - view.visible) : -Infinity;
   if (view.panning) barViewStart = viewStart > -lead + 1e-6 ? viewStart : -Infinity;
   const last = xPositions[xPositions.length - 1];
-  // The numbers, right-aligned a gap short of the gridlines, which start
-  // 0.1 slot before the first bar (as Plotly's plot did, before the column):
-  // labels of empty shapes over the band, both in the layer between the
-  // gridlines and the bars — under the bars (one widened by the hover can
-  // reach them) and clipped horizontally at the plot's edges (bar-pan.js) so
-  // even the bottom/top tick ("0") stays centred on its gridline without
-  // shifting toward its neighbour. (Shape labels keep ~3px from their edge.)
-  const numbersEnd = -0.6;
+  // The numbers, from the plot's left edge — the page's column — right-
+  // aligned a gap short of the gridlines, which start 0.1 slot before the
+  // first bar (as Plotly's plot did, before the column), or sooner where
+  // the first bar's name takes room on its left (barView): labels of empty
+  // shapes over the band, both in the layer between the gridlines and the
+  // bars — under the bars (one widened by the hover can reach them) and
+  // clipped horizontally at the plot's edges (bar-pan.js) so even the
+  // bottom/top tick ("0") stays centred on its gridline without shifting
+  // toward its neighbour. (Shape labels keep ~3px from their edge.)
+  const numbersEnd = -0.5 - lead + barYLabelPx / view.slotPx;
   const yPad = (yRange[1] - yRange[0]) * 0.015;
   const yNumbers = [
     { type: "rect", layer: "between", name: AXIS_LABELS, xref: "x", yref: "y",
@@ -3083,7 +3128,7 @@ function renderModelBars(modelNames, opts) {
       x0: -0.5 - lead, x1: numbersEnd - (Y_LABEL_GAP_PX - 3) / view.slotPx, y0: tk.v, y1: tk.v,
       fillcolor: "rgba(0,0,0,0)", line: { width: 0 },
       label: {
-        text: tk.text, font: { ...Y_TICK_FONT }, padding: 0,
+        text: tabularText(tk.text), font: { ...Y_TICK_FONT }, padding: 0,
         textposition: "middle right",
       },
     })),
@@ -3104,7 +3149,7 @@ function renderModelBars(modelNames, opts) {
       y: below[i]
         ? values[i] - (loArr ? (loArr[i] || 0) : 0)
         : (values[i] || 0) + (hiArr ? (hiArr[i] || 0) : 0),
-      text: values[i] != null ? values[i].toFixed(fmt) : "",
+      text: values[i] != null ? tabularText(values[i].toFixed(fmt)) : "",
       showarrow: false, yshift: below[i] ? -10 : 10,
       xanchor: "center",
       font: { size: computeAnnotationFontSize(barsInView(asClosed || view, labels.length)), color: "#161c24", weight: 500 },
@@ -3178,35 +3223,39 @@ function barLeftOverhang(labels, angleDeg, slotPx, lead, shift) {
 
 /** The bars' geometry: all of them across the plot when each gets at least
  *  BAR_SLOT_MIN_PX; else as many as fit at about BAR_SLOT_PX, plus a peek
- *  of the next, and the chart pans. On medium viewports where `#chart`'s
- *  left edge sits near or left of the viewport edge, `margin.l` expands
- *  dynamically so rotated labels on the first bars stay inside the screen. */
-function barView(labels, chartWidth, names, numbersPx, fixedSlotPx = null, chartLeft = null, fixedMarginL = null) {
-  if (fixedSlotPx) return fixedBarView(labels, chartWidth, names, numbersPx, fixedSlotPx, fixedMarginL ?? BAR_MARGIN.l);
-  const compute = (marginL, minAngle = 0) => {
-    const fitWidth = Math.max(120, chartWidth - marginL - BAR_MARGIN.r - numbersPx);
+ *  of the next, and the chart pans. The plot starts at the page's column,
+ *  with the y-axis's numbers (`numbersPx`, their gap included) before the
+ *  first bar; on medium viewports where `#chart`'s left edge sits near or
+ *  left of the viewport edge, the first bars move right, past the numbers
+ *  (`room`: the numbers' and that), so rotated labels on them stay inside
+ *  the screen. `fixedRoom`: the drawer's view keeps the closed one's. */
+function barView(labels, chartWidth, names, numbersPx, fixedSlotPx = null, chartLeft = null, fixedRoom = null) {
+  if (fixedSlotPx) return fixedBarView(labels, chartWidth, names, fixedRoom ?? numbersPx, fixedSlotPx);
+  const compute = (extraPx, minAngle = 0) => {
+    const room = numbersPx + extraPx;
+    const fitWidth = Math.max(120, chartWidth - BAR_MARGIN.l - BAR_MARGIN.r - room);
     const panning = labels.length * BAR_SLOT_MIN_PX > fitWidth;
     const r = panning ? 0 : BAR_MARGIN.r;
     let slotPx, visible;
     if (panning) {
-      const room = Math.max(120, chartWidth - marginL - numbersPx);
-      slotPx = room / (Math.max(4, Math.floor(room / BAR_SLOT_PX)) + 0.1 + BAR_PEEK);
-      visible = (chartWidth - marginL) / slotPx;
+      const avail = Math.max(120, chartWidth - BAR_MARGIN.l - room);
+      slotPx = avail / (Math.max(4, Math.floor(avail / BAR_SLOT_PX)) + 0.1 + BAR_PEEK);
+      visible = (chartWidth - BAR_MARGIN.l) / slotPx;
     } else {
       slotPx = fitWidth / (labels.length + 0.1);
       visible = labels.length;
     }
-    const lead = numbersPx / slotPx + 0.1;
+    const lead = room / slotPx + 0.1;
     if (!names) {
-      return { panning, visible, slotPx, lead, tickAngle: 0, labelShift: 0, margin: { ...BAR_MARGIN, l: marginL, r, b: BAR_BARE_MARGIN_B } };
+      return { panning, visible, slotPx, lead, room, tickAngle: 0, labelShift: 0, margin: { ...BAR_MARGIN, r, b: BAR_BARE_MARGIN_B } };
     }
     let tickAngle = computeTickAngle(labels, slotPx);
     if (minAngle && tickAngle !== 0 && Math.abs(tickAngle) < minAngle) tickAngle = -minAngle;
     const labelShift = rotatedLabelShift(tickAngle, slotPx);
     const { b } = barMargins(labels, tickAngle, slotPx, labelShift);
-    return { panning, visible, slotPx, lead, tickAngle, labelShift, margin: { ...BAR_MARGIN, l: marginL, r, b } };
+    return { panning, visible, slotPx, lead, room, tickAngle, labelShift, margin: { ...BAR_MARGIN, r, b } };
   };
-  let view = compute(BAR_MARGIN.l);
+  let view = compute(0);
   if (names && chartLeft != null) {
     const padScreen = 12;
     const overhang = barLeftOverhang(labels, view.tickAngle, view.slotPx, view.lead, view.labelShift);
@@ -3214,32 +3263,32 @@ function barView(labels, chartWidth, names, numbersPx, fixedSlotPx = null, chart
     if (deficit > 0) {
       // Steepen shallow angles to at least -45° first so horizontal overhang
       // shrinks before borrowing horizontal room from the bars.
-      const steeper = compute(BAR_MARGIN.l, 45);
+      const steeper = compute(0, 45);
       const steepOverhang = barLeftOverhang(labels, steeper.tickAngle, steeper.slotPx, steeper.lead, steeper.labelShift);
       const steepDeficit = Math.ceil(steepOverhang + padScreen - (chartLeft + BAR_MARGIN.l));
       const useSteep = steepDeficit < deficit;
       const chosenDeficit = useSteep ? steepDeficit : deficit;
       const maxExtra = Math.max(0, Math.round(chartWidth * 0.22));
       const extraL = Math.max(0, Math.min(maxExtra, chosenDeficit));
-      view = compute(BAR_MARGIN.l + extraL, useSteep ? 45 : 0);
+      view = compute(extraL, useSteep ? 45 : 0);
     }
   }
   return view;
 }
 
 /** barView with the drawer open: the bars `slotPx` wide, as without the
- *  drawer, from the plot's left edge on; the plot reaches the drawer, and
- *  pans when they run under it. (`fixed`: the view isn't fitted to the
- *  bars.) */
-function fixedBarView(labels, chartWidth, names, numbersPx, slotPx, marginL = BAR_MARGIN.l) {
-  const visible = (chartWidth - marginL) / slotPx;
-  const lead = numbersPx / slotPx + 0.1;
+ *  drawer, from the plot's left edge on (after `room`, as without it); the
+ *  plot reaches the drawer, and pans when they run under it. (`fixed`: the
+ *  view isn't fitted to the bars.) */
+function fixedBarView(labels, chartWidth, names, room, slotPx) {
+  const visible = (chartWidth - BAR_MARGIN.l) / slotPx;
+  const lead = room / slotPx + 0.1;
   const panning = lead + labels.length > visible + 1e-6;
-  const margin = { ...BAR_MARGIN, l: marginL, r: 0 };
-  if (!names) return { panning, fixed: true, visible, slotPx, lead, tickAngle: 0, labelShift: 0, margin: { ...margin, b: BAR_BARE_MARGIN_B } };
+  const margin = { ...BAR_MARGIN, r: 0 };
+  if (!names) return { panning, fixed: true, visible, slotPx, lead, room, tickAngle: 0, labelShift: 0, margin: { ...margin, b: BAR_BARE_MARGIN_B } };
   const tickAngle = computeTickAngle(labels, slotPx);
   const labelShift = rotatedLabelShift(tickAngle, slotPx);
-  return { panning, fixed: true, visible, slotPx, lead, tickAngle, labelShift, margin: { ...margin, b: barMargins(labels, tickAngle, slotPx, labelShift).b } };
+  return { panning, fixed: true, visible, slotPx, lead, room, tickAngle, labelShift, margin: { ...margin, b: barMargins(labels, tickAngle, slotPx, labelShift).b } };
 }
 
 /** The bars a view shows at once (the scores' font follows it). */
@@ -3294,7 +3343,7 @@ function renderModelBarsHorizontal(modelNames, { values, ciValues, customdata })
     annotations: values.map((v, i) => ({
       y: i,
       x: below[i] ? v - (loArr ? (loArr[i] || 0) : 0) : (v || 0) + (hiArr ? (hiArr[i] || 0) : 0),
-      text: v != null ? v.toFixed(fmt) : "",
+      text: v != null ? tabularText(v.toFixed(fmt)) : "",
       showarrow: false,
       xanchor: below[i] ? "right" : "left", xshift: below[i] ? -4 : 4,
       font: { size: ROW_LABEL_FONT, color: "#161c24", weight: 500 },
@@ -3471,7 +3520,7 @@ function plotScatter(xs, ys, dirs, colors, cis, yRange, extras) {
   const el = document.getElementById("chart");
   const plotH = Math.max(1, (el?.clientHeight || 500) - 8 - 60);
   const margin = {
-    l: measureYAxisMarginLeft(yRange, plotH, narrow ? { baseLeft: 4, minMargin: 40 } : { baseLeft: 88, minMargin: 105 }),
+    l: measureYAxisMarginLeft(yRange, plotH),
     r: 20, t: 8, b: 60,
   };
   const xaxis = scatterXAxis(xs);

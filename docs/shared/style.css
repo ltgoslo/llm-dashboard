@@ -106,6 +106,14 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
+/* Figures — a standalone number, a value (a score, a bound of its
+   interval, a size, a count, an axis's tick), is set in tabular figures,
+   each digit as wide as the next, so values keep their width and line up;
+   digits within words and phrases ("5-shot", "NorEval 1.1", "49 in the
+   chart") keep their proportional ones. A value in a line of text is a
+   .num (ui.js num); the charts' numbers are set so in chart.js
+   (tabularText), the other values by their own classes. */
+.num { font-variant-numeric: tabular-nums; }
 a:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -138,6 +146,16 @@ html::-webkit-scrollbar,
   width: 10px;
   height: 10px;
 }
+
+/* In a box with rounded corners the track stops short of them, so the
+   thumb never runs into a corner's curve (the inner radius less the gap
+   between the thumb and the box's edge). */
+.ui-select-options::-webkit-scrollbar-track,
+.tx-list::-webkit-scrollbar-track,
+.about-prompt::-webkit-scrollbar-track:vertical { margin-block: 6px; }
+.about-citation::-webkit-scrollbar-track:horizontal,
+.about-formula::-webkit-scrollbar-track:horizontal { margin-inline: 6px; }
+.tv-body::-webkit-scrollbar-track { margin-bottom: 8px; }
 
 html::-webkit-scrollbar-track,
 .tv-body::-webkit-scrollbar-track,
@@ -332,6 +350,16 @@ header.dashboard-header h1 {
     #BA0C2F 80px 128px,
     #d2dae4 128px);
 }
+
+/* ──── Folding — every <details> (the About panel, the chart's
+   description, the task descriptions, the examples' reasoning and other
+   responses) unfolds to its height and folds back, rather than jumping
+   (motion.js animates its height). A closing one is closed at once, its
+   chevron turning; fold-closing keeps its content shown until it has
+   folded away, and fold-measure hides it a moment to measure its height
+   folded. ──── */
+details.fold-closing::details-content { content-visibility: visible; }
+details.fold-measure::details-content { content-visibility: hidden; }
 
 /* ──── About panel — collapsible <details> under the header title ──── */
 .about-inline { margin-top: 0.0rem; }
@@ -696,7 +724,11 @@ select.ui-select-native { display: none !important; }
 
 /* The open list (O1 Porcelain Sheet): appended to <body> and positioned by
    dropdown.js, so it escapes the controls bar's clip-path. Inset rounded rows,
-   group hairlines, and a subtle checkmark on the selected choice. */
+   group hairlines, and a subtle checkmark on the selected choice. The rows
+   have the button's corners, and the sheet's corners are theirs grown by
+   the 6px between them (its padding and border), so the two are
+   concentric. It comes out of its button and goes back into it
+   (motion.js popOpen / popClose, .pop-shell below). */
 .ui-select-options {
   position: fixed;
   z-index: 500;            /* above the chart overlays (100), below the tooltip (1000) */
@@ -712,19 +744,28 @@ select.ui-select-native { display: none !important; }
   line-height: 1.35;
   color: var(--fg);
   border: 1px solid var(--popup-border);
-  border-radius: 10px;
+  border-radius: calc(var(--control-radius) + 6px);
   background: var(--surface);
   box-shadow: var(--control-popup-shadow);
-  animation: ui-menu-in 0.14s var(--control-ease);
-}
-@keyframes ui-menu-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
 }
 .ui-select-options[hidden] { display: none; }
+/* A list on its way out of its button: its background, border and shadow
+   are a stand-in sheet's (.pop-shell, under it), which grows from behind
+   the button to the list's box; on its way back it takes no pointer. */
+.pop-shell {
+  margin: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--popup-border);
+  box-shadow: var(--control-popup-shadow);
+}
+.pop-morphing { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+.pop-closing { pointer-events: none; }
 .ui-select-options li[role="option"] {
   position: relative;
   padding: 0.34rem 1.85rem 0.34rem 0.6rem;
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -766,12 +807,14 @@ select.ui-select-native { display: none !important; }
 /* Segmented button groups (Shots, Error bands, NorPrelude's WSM window,
    and .md-shots in model/task details):
    .shot-toggle is a slim recessed cool-mist rail; the selected option rides
-   on a proud white card (::before, positioned by shared/segmented.js via
-   --thumb-left / --thumb-width) styled 1:1 like .ui-select and overhanging
-   the rail by --rail-step on all four sides (margin: var(--rail-step)
-   reserves that overhang so alignment with neighbouring controls stays exact).
-   Hovering an inactive option darkens its label without drawing a second box,
-   while the proud card grows gently in place without shifting along the rail. */
+   on a proud white card (.seg-thumb, placed and moved by shared/segmented.js)
+   styled 1:1 like .ui-select and overhanging the rail by --rail-step on all
+   four sides (margin: var(--rail-step) reserves that overhang so alignment
+   with neighbouring controls stays exact). The rail is the card's shape
+   inset by that step, so its corners are the card's, concentric: the
+   card's radius less the step. Hovering an inactive option darkens its
+   label without drawing a second box, while the proud card grows gently in
+   place without shifting along the rail. */
 .shot-toggle {
   --rail-step: 3px;
   --segment-h: var(--control-h);
@@ -783,46 +826,53 @@ select.ui-select-native { display: none !important; }
   margin: var(--rail-step);
   padding: 0;
   border: 1px solid rgba(var(--shadow-rgb), 0.14);
-  border-radius: 5.5px;
+  border-radius: calc(var(--control-radius) - var(--rail-step));
   background: var(--bg-rail);
   box-shadow: inset 0 1px 2px rgba(var(--shadow-rgb), 0.08);
 }
-.shot-toggle::before {                        /* proud active card (1:1 .ui-select chrome) */
-  content: "";
+/* The proud card, in pieces so that it can stretch as it moves without
+   warping its corners (segmented.js): a cap at each end with its rounded
+   corners, a middle between them, and the card's shadow under all three.
+   At rest they draw exactly one card. Each piece sits at the thumb box's
+   left edge (the card's at the first button) and is put in place by its
+   transform alone. */
+.seg-thumb {
   position: absolute;
+  z-index: 1;
   top: calc(-1 * var(--rail-step) - 1px);
   bottom: calc(-1 * var(--rail-step) - 1px);
   left: calc(-1 * var(--rail-step) - 1px);
-  width: calc(var(--thumb-width, 0px) + 2 * var(--rail-step) + 2px);
-  border: 1px solid var(--control-border);
-  border-radius: var(--control-radius);
-  background: #ffffff;
-  box-shadow: var(--control-shadow);
-  box-sizing: border-box;
+  width: 0;
   pointer-events: none;
-  translate: var(--thumb-left, 0px) 0;
-  scale: 1;
-  will-change: translate, scale;
-  z-index: 1;
 }
-.shot-toggle.segmented-hover::before {
-  border-color: var(--control-border-hover);
-  scale: 1.04;
-  box-shadow: var(--control-shadow-hover);
+.seg-thumb > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  transform-origin: 0 50%;
+  will-change: transform;
 }
+.seg-shadow {
+  border-radius: var(--control-radius);
+  box-shadow: var(--control-shadow);
+  transition: box-shadow 0.18s ease;
+}
+.seg-mid, .seg-cap {
+  background: #ffffff;
+  border: 1px solid var(--control-border);
+  transition: border-color 0.15s;
+}
+.seg-mid { border-left: 0; border-right: 0; }
+.seg-cap { width: 12px; }             /* segmented.js CAP: room for a corner */
+.seg-cap-l { border-right: 0; border-radius: var(--control-radius) 0 0 var(--control-radius); }
+.seg-cap-r { border-left: 0; border-radius: 0 var(--control-radius) var(--control-radius) 0; }
+.shot-toggle.segmented-hover .seg-shadow { box-shadow: var(--control-shadow-hover); }
+.shot-toggle.segmented-hover :is(.seg-mid, .seg-cap) { border-color: var(--control-border-hover); }
 @media (hover: hover) {
-  .shot-toggle:hover::before {
-    border-color: var(--control-border-hover);
-    scale: 1.04;
-    box-shadow: var(--control-shadow-hover);
-  }
-}
-.shot-toggle.segmented-ready::before {
-  transition: translate 0.22s var(--control-ease),
-              width 0.22s var(--control-ease),
-              scale 0.18s var(--control-ease),
-              box-shadow 0.18s ease,
-              border-color 0.15s;
+  .shot-toggle:hover .seg-shadow { box-shadow: var(--control-shadow-hover); }
+  .shot-toggle:hover :is(.seg-mid, .seg-cap) { border-color: var(--control-border-hover); }
 }
 .shot-btn, .ci-btn, .wsm-btn {
   position: relative;      /* above the proud card */
@@ -853,7 +903,9 @@ select.ui-select-native { display: none !important; }
 
 /* Checkboxes (task and model grids, the fully-open toggle): C6 Fjord Charcoal
    — white porcelain tile unchecked, deep fjord-charcoal fill checked, with the
-   controls' tactile hover scale and fjord lift shadow. */
+   controls' tactile hover scale and fjord lift shadow. Checked, the mark pops
+   in (it grows a little past its size and settles); unchecked, it goes at
+   once as the fill fades. */
 input[type="checkbox"] {
   -webkit-appearance: none;
   appearance: none;
@@ -864,18 +916,22 @@ input[type="checkbox"] {
   vertical-align: -0.15em;
   border: 1px solid var(--control-border);
   border-radius: 4.5px;
-  background: #ffffff center / 68% no-repeat;
+  background: #ffffff center / 0% no-repeat;
   box-shadow: var(--control-shadow);
   cursor: pointer;
   transform: scale(1);
-  transition: border-color 0.14s, background-color 0.14s,
+  transition: border-color 0.14s, background-color 0.14s, background-size 0s,
               box-shadow 0.16s ease, transform 0.16s var(--control-ease);
 }
 input[type="checkbox"]:checked,
 input[type="checkbox"]:indeterminate {
   background-color: var(--control-fill);
+  background-size: 68%;
   border-color: var(--control-fill-border);
   box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.22);
+  transition: border-color 0.14s, background-color 0.14s,
+              background-size 0.3s cubic-bezier(0.34, 1.7, 0.5, 1),
+              box-shadow 0.16s ease, transform 0.16s var(--control-ease);
 }
 input[type="checkbox"]:checked {
   background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 8"><path d="M1.5 4l2.5 2.5 4.5-5" fill="none" stroke="white" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>');
@@ -927,7 +983,10 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
    the "9B" → "10B" transition doesn't make the centred label jump.
    `top: calc(100% + Npx)` places them BELOW the slider's bounding box,
    so the row's flex centering sees only the slider proper (track+thumb)
-   and the labels just hang into the row's margin-bottom area. */
+   and the labels just hang into the row's margin-bottom area.
+   A label hangs from its top's middle, under its thumb: moved, it swings
+   (comparison.js, motion.js createSwing animates its `rotate` about that
+   point; `translate`, applied after it, centres the label on the thumb). */
 .size-label {
   position: absolute;
   top: calc(100% + 1px);
@@ -937,7 +996,8 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   background: transparent;
   font-size: 0.7rem;
   line-height: 1.25;
-  transform: translateX(-50%);
+  translate: -50% 0;
+  transform-origin: 50% 0;
   font-weight: 600; color: var(--fg);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -950,7 +1010,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   background: #ffffff;
   border-color: var(--control-border);
   box-shadow: 0 1px 4px rgba(var(--shadow-rgb), 0.16);
-  transform: translateX(-50%) translateY(1px) scale(1.06);
+  transform: translateY(1px) scale(1.06);
   z-index: 3;
 }
 @media (hover: hover) {
@@ -959,7 +1019,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
     background: #ffffff;
     border-color: var(--control-border);
     box-shadow: 0 1px 4px rgba(var(--shadow-rgb), 0.16);
-    transform: translateX(-50%) translateY(1px) scale(1.06);
+    transform: translateY(1px) scale(1.06);
     z-index: 3;
   }
 }
@@ -1480,7 +1540,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .module-summary {
   font: 500 0.85rem/1.2 var(--font-sans); color: var(--fg-muted);
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+  white-space: nowrap;
 }
 .module-toggle::after {             /* chevron: down when open, right when folded */
   content: ""; flex-shrink: 0; align-self: center;
@@ -1490,7 +1550,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   mask: center / contain no-repeat var(--chevron-mask);
   transition: transform 0.18s var(--control-ease), background-color 0.15s;
 }
-.picker-module.collapsed .module-toggle::after { transform: rotate(-90deg); }
+.picker-module:is(.collapsed, .fold-closing) .module-toggle::after { transform: rotate(-90deg); }
 .module-toggle:focus-visible .module-name { color: var(--interactive-hover); }
 .module-toggle:focus-visible::after { background-color: var(--interactive-hover); }
 .module-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
@@ -1498,6 +1558,10 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
 .picker-module.collapsed .module-header { margin-bottom: 0; }
 .picker-module.collapsed .module-actions,
 .picker-module.collapsed .module-body { display: none; }
+/* A section folds to its header and back (pickers.js, motion.js
+   foldSection), its toolbar fading along. Folding away, it stays laid out
+   open, with .fold-closing for its chevron, until .collapsed comes on at
+   the end. */
 
 /* Category headers of both pickers: tri-state checkbox + name, ruled. */
 .task-cat-header, .model-cat-header {
@@ -1567,10 +1631,17 @@ input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   clip-path: inset(50%); white-space: nowrap;
 }
 .variant-pill[aria-pressed="true"] { color: var(--accent); }
-.model-chip { height: 1.75rem; padding: 0 0.7rem 0 0.55rem; font-size: 0.8rem; font-weight: 500; }
+/* The chip's dot sits at the centre of the chip's round end (half its
+   height in from its edge: concentric with it). */
+.model-chip {
+  --chip-h: 1.75rem; --dot-d: 0.55rem;
+  height: var(--chip-h); padding: 0 0.7rem 0 calc(var(--chip-h) / 2 - var(--dot-d) / 2 - 1px);
+  font-size: 0.8rem; font-weight: 500;
+}
 .model-chip-dot {                   /* the model's colour: a ring when off, filled when on */
-  width: 0.55rem; height: 0.55rem; flex-shrink: 0; border-radius: 50%;
+  width: var(--dot-d); height: var(--dot-d); flex-shrink: 0; border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--dot);
+  transition: background-color 0.16s ease, opacity 0.14s, filter 0.14s;
 }
 .model-chip[aria-pressed="true"] .model-chip-dot { background: var(--dot); }
 .model-chip.filtered-out {
@@ -2117,7 +2188,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .comparison-page .org-row { grid-template-columns: minmax(0, 1fr); }
   .comparison-page .org-label { min-height: 2.25rem; }
   .comparison-page .org-chips { padding-left: var(--label-inset); }
-  .comparison-page .model-chip { height: 2.25rem; }
+  .comparison-page .model-chip { --chip-h: 2.25rem; }
   .comparison-page .picker-more { min-height: 2.5rem; }
 }
 
@@ -2207,17 +2278,18 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .model-detail .md-groups { columns: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .model-detail, .model-detail.closing, .chart-jump, .ui-select-options, .tx-list,
+  .model-detail, .model-detail.closing, .chart-jump,
   .app-loading-spinner { animation: none; }
   #chart.chart-loading::before { animation: none; background-size: 100% 100%; opacity: 0.55; }
   body > .band, .app-loading, body.app-ready .app-loading,
-  .shot-toggle.segmented-ready::before,
+  .seg-shadow, .seg-mid, .seg-cap,
   .ui-select, .ui-select::after, .small-btn, .bar-pan-btn, .variant-pill, .model-chip,
   .model-search, .range-thumb, .size-label, input[type="checkbox"],
+  input[type="checkbox"]:is(:checked, :indeterminate),
   .js-plotly-plot .plotly .modebar-btn,
   .tx-pick, .tx-pick::after, .tx-step, .md-close, .chart-jump,
   .comparison-page .settings-toggle, .comparison-page .settings-toggle::after,
-  .md-me,
+  .md-me, .model-chip-dot,
   .scatter-focus-halo,
   #chart, #chart .imagelayer image, .bar-pan-shadow,
   .tab-btn, .pl-item, .task-row, button.md-row::before,
@@ -2228,8 +2300,6 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .module-toggle::after,
   .picker-more::after,
   .tx-reasoning-sum::before { transition: none; }
-  .shot-toggle.segmented-hover::before,
-  .shot-toggle:hover::before { scale: 1; }
   .ui-select:hover, .small-btn:is(:hover, :active), .bar-pan-btn:is(:hover, :active),
   .variant-pill:is(:hover, :active), .model-chip:is(:hover, :active), .model-search:hover,
   .js-plotly-plot .plotly .modebar-btn:is(:hover, :active),
@@ -2238,7 +2308,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
   .md-close:is(:hover, :active), .comparison-page .settings-toggle:is(:hover, :active) { transform: none; }
   .range-thumb:hover, .range-thumb.active, .range-thumb:focus-visible { transform: translate(-50%, -50%); }
   #thumb-min:is(:hover, .active, :focus-visible) ~ #size-min-label,
-  #thumb-max:is(:hover, .active, :focus-visible) ~ #size-max-label { transform: translateX(-50%); }
+  #thumb-max:is(:hover, .active, :focus-visible) ~ #size-max-label { transform: none; }
   .chart-jump:is(:hover, :active) { transform: translateX(-50%); }
 }
 
@@ -2300,7 +2370,7 @@ button, label, input, summary, .ui-select, .ui-select-options, .picker-module, #
 .md-shot:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .md-shot.active { cursor: default; }
 .md-shot-name { font-size: var(--md-small); }
-.md-shot-value { margin-left: 0.4em; font-weight: 600; }
+.md-shot-value { margin-left: 0.4em; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .md-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 1rem; color: var(--fg-muted); font-size: var(--md-small); }
 .md-legend-item { display: inline-flex; align-items: center; gap: 0.4rem; }
@@ -2680,19 +2750,19 @@ button.tv-rank-row:active { background: var(--accent-light); }
 }
 .tx-pick-n { flex: none; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .tx-pick-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The list: O1 Porcelain Sheet matching .ui-select-options. */
+/* The list: O1 Porcelain Sheet matching .ui-select-options (its corners
+   concentric with its rows', and out of its button and back the same way). */
 .tx-list {
   position: absolute; z-index: 3; top: calc(100% - 0.15rem); left: 0.5rem; right: 0.5rem;
   max-height: min(26rem, 60vh); overflow-y: auto; padding: 5px;
-  border: 1px solid var(--popup-border); border-radius: 10px;
+  border: 1px solid var(--popup-border); border-radius: calc(var(--control-radius) + 6px);
   background: var(--surface); box-shadow: var(--control-popup-shadow);
-  animation: ui-menu-in 0.14s var(--control-ease);
 }
 .tx-list[hidden] { display: none; }
 .tx-list-row {
   position: relative;
   display: grid; grid-template-columns: 16px 1.5rem minmax(0, 1fr); align-items: center; gap: 0.6rem;
-  padding: 0.34rem 1.85rem 0.34rem 0.6rem; border-radius: 6px; cursor: pointer;
+  padding: 0.34rem 1.85rem 0.34rem 0.6rem; border-radius: var(--control-radius); cursor: pointer;
   transition: background-color 0.1s, color 0.1s;
 }
 .tx-list-n { color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
@@ -2950,17 +3020,16 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
     --control-radius: 10px;
     --radius: 16px;
   }
-  .shot-toggle::before,
   button.md-row::before,
   .js-plotly-plot .plotly .modebar-btn[data-title]::after,
   :is(
-    .ui-select, .shot-toggle,
+    .ui-select, .shot-toggle, .seg-shadow, .seg-cap,
     .shot-btn, .ci-btn, .wsm-btn, .md-shot,
     .small-btn, .model-search, .tx-pick, .comparison-page .settings-toggle,
     .js-plotly-plot .plotly .modebar-btn,
     input[type="checkbox"], .tx-tile,
     .ui-select-options, .ui-select-options li[role="option"],
-    .tx-list, .tx-list-row,
+    .tx-list, .tx-list-row, .pop-shell,
     .info-card, .custom-tooltip, .progress-legend, .model-detail,
     .module, .tv-sheet, .tv-template, .markdown pre, .markdown code,
     .about-formula, .about-citation,
@@ -2970,16 +3039,14 @@ details[open] > .tx-reasoning-sum::before { transform: rotate(0deg); }
   ) {
     corner-shape: squircle;
   }
-  .shot-toggle { border-radius: 9px; }
   input[type="checkbox"] { border-radius: 7px; }
   .tx-tile { border-radius: 5px; }
   :is(.size-label, .task-row, .checkbox-category details.task-item > summary, .tv-slot, .markdown code, .pl-item) { border-radius: 6.5px; }
   :is(.tv-rank-row, .tx-other-sum) { border-radius: 8px; }
-  button.md-row::before,
-  :is(.ui-select-options li[role="option"], .tx-list-row) { border-radius: 9.5px; }
+  button.md-row::before { border-radius: 9.5px; }
   :is(.about-formula, .about-citation) { border-radius: 10px; }
   :is(.info-card, .custom-tooltip, .tv-template, .markdown pre) { border-radius: 13px; }
-  :is(.ui-select-options, .tx-list, .progress-legend, .model-detail) { border-radius: 16px; }
+  :is(.progress-legend, .model-detail) { border-radius: 16px; }
   .module { border-radius: 19px; }
   .tv-sheet { border-radius: 22px; }
 

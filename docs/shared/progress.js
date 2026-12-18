@@ -51,9 +51,10 @@ import {
   getPlotlyLayout, plotChart,
   makeBandTrace, computeYRange, computeYMax, computeFitRange, makeYAxis,
   X_TICK_FONT, AXIS_TITLE_FONT, GRID_COLOR, axisTitleSpec, measureYAxisMarginLeft, hexToRgba,
+  tabularText, TABULAR_TICKS,
 } from "./chart.js";
 import {
-  showTooltip, hideTooltip,
+  showTooltip, hideTooltip, num,
   populateMetricSelector, hideMetricSelector, setChartHeader,
   defaultTaskDisplayName,
 } from "./ui.js";
@@ -769,7 +770,7 @@ function squeezedXAxis(scale, range, plotWidth) {
     .filter((t) => !keptSet.has(t)).map(scale.toPlot);
   const tint = getComputedStyle(document.documentElement).getPropertyValue("--bg-subtle").trim() || "#f4f7fa";
   // "16× compressed", or "16×" where that does not fit the band (on phones;
-  // width estimated as in measureYAxisMarginLeft's fallback).
+  // its width estimated at 0.58em a character).
   const caption = (bandPx) => {
     const text = formatFactor(scale.factor) + " compressed";
     return text.length * AXIS_TITLE_FONT.size * 0.58 + 8 <= bandPx ? text : formatFactor(scale.factor);
@@ -778,7 +779,7 @@ function squeezedXAxis(scale, range, plotWidth) {
     xaxis: {
       tickmode: "array",
       tickvals: kept.map(scale.toPlot),
-      ticktext: kept.map((t) => ticks.get(t)),
+      ticktext: kept.map((t) => tabularText(ticks.get(t))),
       minor: { tickmode: "array", tickvals: minorGrid, showgrid: true, gridcolor: GRID_COLOR, ticks: "" },
     },
     shapes: scale.zones.map((z) => ({
@@ -972,7 +973,7 @@ function progressLayout(config, trajectories, yRange, showlegend, scale) {
   const marginB = narrow && showPlotlyLegend ? 90 : 50;
   const plotH = Math.max(120, (chartEl?.clientHeight || 500) - 8 - marginB);
   const margin = {
-    l: measureYAxisMarginLeft(yRange, plotH, narrow ? { baseLeft: 4, minMargin: 46 } : { baseLeft: 88, minMargin: 105 }),
+    l: measureYAxisMarginLeft(yRange, plotH),
     r: narrow ? 8 : 4,
     t: 8,
     b: marginB,
@@ -985,7 +986,7 @@ function progressLayout(config, trajectories, yRange, showlegend, scale) {
     margin,
     xaxis: {
       automargin: false,
-      tickfont: { ...X_TICK_FONT },
+      tickfont: { ...X_TICK_FONT }, ...TABULAR_TICKS,
       title: axisTitleSpec(config.xAxisLabel ? capitalize(config.xAxisLabel) : ""),
       ...(xRange && { range: xRange }),
       ...squeezed?.xaxis,
@@ -1042,12 +1043,14 @@ function collectFitValues(fitValues, ys, cis) {
   });
 }
 
-function formatCIStr(value, ci, fmt) {
-  if (!ci) return "";
+/** A tooltip's " (95% CI: lo – hi)" for `value`, as parts of its body (the
+ *  bounds as values, num), or none. */
+function formatCI(value, ci, fmt) {
+  if (!ci) return [];
   const lo = value - (ci.loDist ?? 0);
   const hi = value + (ci.hiDist ?? 0);
-  if (!(ci.loDist > 0 || ci.hiDist > 0)) return "";
-  return ` (95% CI: ${Number(lo).toFixed(fmt)} – ${Number(hi).toFixed(fmt)})`;
+  if (!(ci.loDist > 0 || ci.hiDist > 0)) return [];
+  return [" (95% CI: ", num(Number(lo).toFixed(fmt)), " – ", num(Number(hi).toFixed(fmt)), ")"];
 }
 
 // Plotly re-runs its hover picking after every restyle and re-emits
@@ -1111,18 +1114,19 @@ function makeHoverHandler(config) {
     if (chartEl) chartEl._pointHover = true;
     setTraceEmphasis(pt.curveNumber);
     const fmt = scoreDecimals();
-    const scoreStr = Number(pt.y).toFixed(fmt);
+    // The score and its interval's bounds in tabular figures (num).
+    const score = num(Number(pt.y).toFixed(fmt));
     const cd = pt.customdata;
     const ci = (cd && typeof cd === "object" && cd.ci) ? cd.ci : null;
-    const ciStr = formatCIStr(Number(pt.y), ci, fmt);
+    const interval = formatCI(Number(pt.y), ci, fmt);
 
     let body;
     if (isAggregateSelection(state.currentTaskSelection)) {
       const unit = isMacroSelection() ? "categories" : "tasks";
       const countStr = cd && typeof cd === "object" ? cd.count : null;
-      body = "Average: " + scoreStr + ciStr + (countStr != null ? " (" + countStr + " " + unit + ")" : "");
+      body = ["Average: ", score, ...interval, countStr != null ? " (" + countStr + " " + unit + ")" : ""];
     } else {
-      body = "Score: " + scoreStr + ciStr;
+      body = ["Score: ", score, ...interval];
     }
 
     const xTokens = (chartEl?._xScale || IDENTITY_X_SCALE).toTokens(pt.x);

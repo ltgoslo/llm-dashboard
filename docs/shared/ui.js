@@ -8,6 +8,7 @@ import {
 } from "./core.js";
 import { enhanceSelects } from "./dropdown.js";
 import { enhanceSegmentedControls } from "./segmented.js";
+import { reducedMotion, enableFolding } from "./motion.js";
 
 // ─────────────────────────────────────────────────────────────
 // App-ready toggle — flips body.app-ready, which the stylesheet
@@ -31,22 +32,42 @@ export function markAppReady() {
 // ─────────────────────────────────────────────────────────────
 
 let tooltipTimeout = null;
+// A tooltip that appears fades in, briefly; one that went only a moment
+// ago (the pointer crossing the gap between two bars) is just back.
+let tooltipHiddenAt = -Infinity;
+const TOOLTIP_WARM_MS = 250;
 
-/** Show the tooltip at the pointer. `hint` (optional) is a last line of
- *  help in plain muted text, e.g. what a click on the hovered mark does. */
+/** A standalone number in a line of text (a score, its interval's bounds)
+ *  in tabular figures (style.css .num), the words around it, digits and
+ *  all, in proportional ones. */
+export function num(text) {
+  const span = document.createElement("span");
+  span.className = "num";
+  span.textContent = text;
+  return span;
+}
+
+/** Show the tooltip at the pointer. `body` is a string, or a list of
+ *  strings and nodes (num); `hint` (optional) is a last line of help in
+ *  plain muted text, e.g. what a click on the hovered mark does. */
 export function showTooltip(event, title, body, footer, meta, hint = "") {
   const tooltip = document.getElementById("custom-tooltip");
+  const appears = !tooltip.classList.contains("visible") && performance.now() - tooltipHiddenAt > TOOLTIP_WARM_MS;
   const titleEl = document.getElementById("tooltip-title");
   const metaEl = document.getElementById("tooltip-meta");
   const bodyEl = document.getElementById("tooltip-body");
   const footerEl = document.getElementById("tooltip-footer");
   titleEl.textContent = title || ""; titleEl.style.display = title ? "" : "none";
   metaEl.textContent = meta || ""; metaEl.style.display = meta ? "" : "none";
-  bodyEl.textContent = body || ""; bodyEl.style.display = body ? "" : "none";
+  if (Array.isArray(body)) bodyEl.replaceChildren(...body); else bodyEl.textContent = body || "";
+  bodyEl.style.display = body?.length ? "" : "none";
   footerEl.textContent = footer || ""; footerEl.style.display = footer ? "" : "none";
   renderTooltipHint(footerEl, hint);
   positionTooltip(tooltip, event);
   tooltip.classList.add("visible");
+  if (appears && !reducedMotion()) {
+    tooltip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 110, easing: "ease-out" });
+  }
 }
 
 /** Fill (or hide) the tooltip's hint line: created after the footer on
@@ -66,7 +87,9 @@ function renderTooltipHint(footerEl, hint) {
 
 export function hideTooltip() {
   clearTimeout(tooltipTimeout);
-  document.getElementById("custom-tooltip").classList.remove("visible");
+  const tooltip = document.getElementById("custom-tooltip");
+  if (tooltip.classList.contains("visible")) tooltipHiddenAt = performance.now();
+  tooltip.classList.remove("visible");
 }
 
 function positionTooltip(tooltip, event) {
@@ -205,7 +228,7 @@ const CONTROL_TOOLTIPS = [
   {
     anchor: "#size-slider-container",
     title: "Filter by model size",
-    body: "Ticked, the chart shows the models whose parameter count (in billions) falls within this range, as bars ranked by score; when they don't all fit, the chart pans sideways (swipe sideways or Shift-scroll over it, drag it, or use its arrows). Unticked, it shows models of every size in a scatter plot of score against size.",
+    body: "Ticked, the chart shows the models whose parameter count (in billions) falls within this range, as bars ranked by score; when they don't all fit, the chart pans sideways (swipe sideways or Shift-scroll over it, drag it, or use its arrows). Unticked, it shows models of every size: in a wide window on a computer, in a scatter plot of score against size; on a phone, a tablet or in a narrower window, as ranked bars.",
   },
   {
     anchor: "#fully-open-container",
@@ -614,6 +637,7 @@ export function syncTaskCheckboxStates(filterSourceFn) {
 // thumb (segmented.js). The native select stays as the state holder and
 // the buttons keep their .active class, so the code above keeps driving
 // them as before. An option's `title` is shown with the page tooltip.
+// Every <details> folds as it opens and closes (motion.js).
 // Module scripts run once the document is parsed, so the controls exist
 // by now; the DOMContentLoaded branch covers an unusual loading order.
 // ─────────────────────────────────────────────────────────────
@@ -621,6 +645,7 @@ export function syncTaskCheckboxStates(filterSourceFn) {
 const enhancePageControls = () => {
   enhanceSelects({ tooltip: { attach: attachTooltip, hide: hideTooltip } });
   enhanceSegmentedControls();
+  enableFolding();
 };
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", enhancePageControls);
