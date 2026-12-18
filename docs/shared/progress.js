@@ -9,6 +9,16 @@
 //   - getTrajectories(): [{name, color, dataSource, checkpoints()}, ...]
 //       dataSource — the {xKey: {bench: {shot: {metric: scoreObj}}}} map
 //       checkpoints() — sorted numeric x values for this trajectory
+//       optional: reference (a model evaluated once: a dashed horizontal
+//       line), markersOnly (a single model: markers without a line, its CI
+//       as an error bar), emphasized (a final model: star markers, thicker),
+//       legendGroup, zorder, context (see makeXScale), connectFrom (the
+//       key of the trajectory it starts from, or of config.originPoint:
+//       see pushConnectors)
+//   - lockAxes: no zooming or panning of the chart
+//   - originPoint: optional { key, x (tokens), from (a trajectory's key) }:
+//       an invisible point where runs start (connectFrom: key), its score
+//       extrapolated from the first two plotted points of `from`
 //   - xToTokens(x): converts a checkpoint key to a token value for the x-axis
 //                   (identity for multisynt where keys are already tokens-B;
 //                    multiplies by TOKENS_PER_STEP for norolmo)
@@ -34,12 +44,13 @@ import {
   getScore, getCombinedCI, scaleCIDistances, applyNorm,
   aggregateScores, isAggregateSelection, isMacroSelection, getAggregatedTasks,
   getEffectiveMetric, formatTitleWithShot, capitalize, taskTitleDescription,
-  wantCI, normNeedsAllValues, scoreDecimals, isRawScaleMetric, taskRandomBaseline, hasRandomBaseline,
-  taskBaseMetric,
+  wantCI, normNeedsAllValues, scoreDecimals, isRawScaleMetric, isLowerIsBetter,
+  taskRandomBaseline, hasRandomBaseline, taskBaseMetric,
 } from "./core.js";
 import {
   getPlotlyLayout, plotChart,
   makeBandTrace, computeYRange, computeYMax, computeFitRange, makeYAxis,
+  X_TICK_FONT, AXIS_TITLE_FONT, GRID_COLOR, axisTitleSpec, measureYAxisMarginLeft, hexToRgba,
 } from "./chart.js";
 import {
   showTooltip, hideTooltip,
@@ -47,19 +58,36 @@ import {
   defaultTaskDisplayName,
 } from "./ui.js";
 
-const PROGRESS_LEGEND = {
-  x: 0.98, y: 0.02, xanchor: "right", yanchor: "bottom",
-  bgcolor: "rgba(255,255,255,0.7)", borderwidth: 0,
+// Floating legend cards inside the plot: solid white, bordered like the
+// controls (--control-border, read in legendFor); style.css gives their
+// background rect the controls' corner radius and drop shadow via `legend-card`.
+// They sit in a corner of the plot (config.legendPosition, default
+// bottom-right; "auto": the one covering the least of it, see placeLegendAuto).
+// Plotly has no legend padding, but it lays its border width out as space:
+// the entries start `borderwidth` px in, the card (rect.bg) only half that,
+// so LEGEND_PAD px more padding on each side is a border 2 × LEGEND_PAD px
+// wider; style.css draws it 1px wide all the same. The card's outer edge
+// then sits LEGEND_PAD px inside the corner's anchor point, so legendCorner
+// moves that point LEGEND_PAD px outwards: the card keeps its place.
+const LEGEND_PAD = 6;
+const LEGEND_CARD = { bgcolor: "#ffffff", borderwidth: 1 + 2 * LEGEND_PAD };
+const LEGEND_CORNERS = {
+  "bottom-right": { x: 0.985, y: 0.02, xanchor: "right", yanchor: "bottom" },
+  "top-left": { x: 0.015, y: 0.98, xanchor: "left", yanchor: "top" },
+  "top-right": { x: 0.985, y: 0.98, xanchor: "right", yanchor: "top" },
+  "bottom-left": { x: 0.015, y: 0.02, xanchor: "left", yanchor: "bottom" },
 };
-// A card inset from the plot's top-left corner (clear of the y-axis
-// labels), solid white, bordered like the controls (the stylesheet's
-// --control-border, read in legendFor); style.css gives its background
-// rect the controls' corner radius and drop shadow through the chart's
-// `legend-card` class (set in progressLayout).
-const TOP_LEFT_LEGEND = {
-  x: 0.015, y: 0.98, xanchor: "left", yanchor: "top",
-  bgcolor: "#ffffff", borderwidth: 1,
-};
+
+/** A corner's legend position on a plot area of `size` px ({w, h}), its
+ *  anchor point moved LEGEND_PAD px outwards (see LEGEND_PAD). */
+function legendCorner(corner, size) {
+  const c = LEGEND_CORNERS[corner];
+  return {
+    ...c,
+    x: c.x + (c.xanchor === "right" ? 1 : -1) * LEGEND_PAD / size.w,
+    y: c.y + (c.yanchor === "top" ? 1 : -1) * LEGEND_PAD / size.h,
+  };
+}
 
 /** The controls' border colour from the stylesheet (--control-border). */
 function controlBorderColor() {
@@ -86,31 +114,111 @@ function emphasisFor(traj) {
         hoverW: LINE_WIDTH_HOVER, hoverS: MARKER_SIZE_HOVER, symbol: "circle" };
 }
 
-/** Emphasize the hovered run: thicken its line and enlarge its markers.
- *  Pass null to clear. One Plotly.restyle call swaps the previous and new
- *  emphasis together; a same-trace no-op guard keeps mousemoves along a
- *  line from re-restyling. Bands are hoverinfo:"skip", so curve numbers
- *  here always refer to line traces. */
+/** The line traces emphasized together with trace `curve`: every line of
+ *  its legend group (runs sharing one legend entry, see legendGroupOf);
+ *  bands, which share the group, excluded. */
+function emphasisGroup(data, curve) {
+  const tr = curve != null ? data[curve] : null;
+  if (!tr) return [];
+  if (tr.legendgroup == null) return [curve];
+  const out = [];
+  data.forEach((t, i) => { if (t.fill !== "toself" && !t._connector && t.legendgroup === tr.legendgroup) out.push(i); });
+  return out;
+}
+
+/** Emphasize the hovered run: thicken its line and enlarge its markers
+ *  (and those of the runs sharing its legend entry). Pass null to clear.
+ *  One Plotly.restyle call swaps the previous and new emphasis together; a
+ *  same-trace no-op guard keeps mousemoves along a line from re-restyling.
+ *  Bands are hoverinfo:"skip", so curve numbers here always refer to line
+ *  traces. */
 function setTraceEmphasis(curve) {
   const chartEl = document.getElementById("chart");
   if (!chartEl || !chartEl.data) return;
   const prev = chartEl._emphasizedTrace ?? null;
   if (prev === curve) return;
   chartEl._emphasizedTrace = curve;
-  const indices = [], widths = [], sizes = [];
-  if (prev != null && prev < chartEl.data.length) {
-    const e = chartEl.data[prev]._emph;
-    indices.push(prev);
-    widths.push(e ? e.baseW : LINE_WIDTH); sizes.push(e ? e.baseS : MARKER_SIZE);
+  const styles = new Map();   // trace index → [line width, marker size]
+  for (const i of emphasisGroup(chartEl.data, prev)) {
+    const e = chartEl.data[i]._emph;
+    styles.set(i, [e ? e.baseW : LINE_WIDTH, e ? e.baseS : MARKER_SIZE]);
   }
-  if (curve != null && curve < chartEl.data.length) {
-    const e = chartEl.data[curve]._emph;
-    indices.push(curve);
-    widths.push(e ? e.hoverW : LINE_WIDTH_HOVER); sizes.push(e ? e.hoverS : MARKER_SIZE_HOVER);
+  for (const i of emphasisGroup(chartEl.data, curve)) {
+    const e = chartEl.data[i]._emph;
+    styles.set(i, [e ? e.hoverW : LINE_WIDTH_HOVER, e ? e.hoverS : MARKER_SIZE_HOVER]);
   }
-  if (indices.length) {
-    Plotly.restyle(chartEl, { "line.width": widths, "marker.size": sizes }, indices);
+  if (styles.size) {
+    const values = [...styles.values()];
+    Plotly.restyle(chartEl, {
+      "line.width": values.map((v) => v[0]), "marker.size": values.map((v) => v[1]),
+    }, [...styles.keys()]);
   }
+}
+
+// Hovering a run's line between two checkpoints emphasizes the run too
+// (Plotly's hover only picks the checkpoints). A checkpoint hover takes
+// precedence, as it also shows that checkpoint's tooltip, and so does a
+// hovered legend entry.
+
+/** How close to a drawn line (px from its centre) the pointer must be. */
+const SEGMENT_HIT_PX = 6;
+
+function distanceToSegment(px, py, x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / len2)) : 0;
+  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+}
+
+/** Index of the visible line trace drawn nearest the client point, if
+ *  within SEGMENT_HIT_PX, or null. Of lines drawn over each other (a side
+ *  run starting on the main line), the one on top: the higher zorder, then
+ *  the later trace. */
+function lineTraceAt(chartEl, clientX, clientY) {
+  const xa = chartEl._fullLayout?.xaxis, ya = chartEl._fullLayout?.yaxis;
+  const plot = chartEl.querySelector(".nsewdrag");
+  if (!xa || !ya || !plot || !chartEl.data) return null;
+  const r = plot.getBoundingClientRect();
+  const px = clientX - r.left, py = clientY - r.top;
+  if (px < 0 || py < 0 || px > r.width || py > r.height) return null;
+  let best = null, bestDistance = Infinity, bestRank = -Infinity;
+  chartEl.data.forEach((t, i) => {
+    if (t.fill === "toself" || t._connector || t.visible === false || t.visible === "legendonly"
+      || !String(t.mode).includes("lines")) return;
+    let d = Infinity;
+    for (let k = 0; k + 1 < t.x.length; k++) {
+      if (t.y[k] == null || t.y[k + 1] == null) continue;
+      d = Math.min(d, distanceToSegment(px, py, xa.l2p(t.x[k]), ya.l2p(t.y[k]), xa.l2p(t.x[k + 1]), ya.l2p(t.y[k + 1])));
+    }
+    if (d > SEGMENT_HIT_PX) return;
+    // Within half a pixel counts as the same line: the one on top wins.
+    const rank = (t.zorder || 0) * 1e6 + i;
+    if (d < bestDistance - 0.5 || (d <= bestDistance + 0.5 && rank > bestRank)) {
+      best = i; bestDistance = d; bestRank = rank;
+    }
+  });
+  return best;
+}
+
+/** The emphasis the pointer asks for when it is on no checkpoint: the
+ *  hovered legend entry's run, else the run whose line it is on. */
+function restingEmphasis(chartEl) {
+  return chartEl._legendEmphasis ?? chartEl._segmentHover ?? null;
+}
+
+/** Bound once per chart container, like attachLegendHoverEmphasis. */
+function attachSegmentHover(chartEl) {
+  if (chartEl._segmentHoverBound) return;
+  chartEl._segmentHoverBound = true;
+  chartEl.addEventListener("mousemove", (ev) => {
+    const onLegend = ev.target.closest?.(".infolayer .legend");
+    chartEl._segmentHover = onLegend ? null : lineTraceAt(chartEl, ev.clientX, ev.clientY);
+    if (!chartEl._pointHover) setTraceEmphasis(restingEmphasis(chartEl));
+  });
+  chartEl.addEventListener("mouseleave", () => {
+    chartEl._segmentHover = null;
+    if (!chartEl._pointHover) setTraceEmphasis(restingEmphasis(chartEl));
+  });
 }
 
 /** Map a legend entry's <g class="traces"> element to its trace index in
@@ -156,9 +264,14 @@ function attachLegendHoverEmphasis(chartEl) {
   });
 }
 
+const NARROW_PROGRESS = "(max-width: 640px)";
+function isNarrowProgress() {
+  return window.matchMedia(NARROW_PROGRESS).matches;
+}
+
 /** Render a progress chart for the current task selection.
  *  config = { getTrajectories, xToTokens, xAxisLabel, hoverXFormat, titlePrefix,
- *             plotlyConfig, legendPosition: "bottom-right"|"top-left",
+ *             plotlyConfig, legendPosition: "bottom-right"|"top-left"|"top-right"|"bottom-left"|"auto",
  *             onTooltipExtra: optional callback for additional tooltip enrichment } */
 export function renderProgressChart(config) {
   // Re-renders rebuild all traces at base width/size; drop any stale
@@ -167,7 +280,17 @@ export function renderProgressChart(config) {
   if (chartEl) {
     chartEl._emphasizedTrace = null;
     chartEl._legendEmphasis = null;
+    chartEl._segmentHover = null;
+    chartEl._pointHover = false;
+    chartEl._lastProgressConfig = config;
     attachLegendHoverEmphasis(chartEl);
+    attachSegmentHover(chartEl);
+    if (!chartEl._narrowProgressBound) {
+      chartEl._narrowProgressBound = true;
+      window.matchMedia(NARROW_PROGRESS).addEventListener("change", () => {
+        if (chartEl._lastProgressConfig) renderProgressChart(chartEl._lastProgressConfig);
+      });
+    }
   }
   const sel = state.currentTaskSelection;
 
@@ -180,60 +303,495 @@ export function renderProgressChart(config) {
   }
 }
 
-function legendFor(config) {
-  return config.legendPosition === "top-left"
-    ? { ...TOP_LEFT_LEGEND, bordercolor: controlBorderColor() }
-    : PROGRESS_LEGEND;
-}
-
-/** Layout fragment for the legend(s). With config.legendColumns
- *  ([{title, x, y?}, …]) the chart gets one titled Plotly legend per
- *  column ("legend", "legend2", …), anchored top-left side by side;
- *  trajectories opt into a column via their `legendColumn` index.
- *  Without it, the single positional legend is used. */
-function legendLayout(config) {
-  if (!config.legendColumns) return { legend: legendFor(config) };
-  const out = {};
-  config.legendColumns.forEach((col, i) => {
-    out[i === 0 ? "legend" : "legend" + (i + 1)] = {
-      x: col.x ?? 0.01, y: col.y ?? 0.99, xanchor: "left", yanchor: "top",
+function legendFor(config, narrow, plotSize) {
+  if (narrow) {
+    return {
+      orientation: "h", x: 0, y: -0.22, xanchor: "left", yanchor: "top",
       bgcolor: "rgba(0,0,0,0)", borderwidth: 0,
-      // Title-to-entries spacing is handled in style.css (the legend
-      // `.groups` translateY rule) -- Plotly has no padding option, and
-      // a <br> in the title adds a full line-height, which is too much.
-      title: { text: "<b>" + col.title + "</b>" },
     };
-  });
-  return out;
+  }
+  const corner = config.legendPosition === "auto"
+    ? document.getElementById("chart")?._legendCorner ?? "bottom-right"
+    : config.legendPosition in LEGEND_CORNERS ? config.legendPosition : "bottom-right";
+  return { ...legendCorner(corner, plotSize), ...LEGEND_CARD, bordercolor: controlBorderColor() };
 }
 
-/** Plotly legend reference ("legend", "legend2", …) for a trajectory's
- *  legendColumn, or undefined when multi-column legends aren't configured. */
-function legendRefFor(config, traj) {
-  if (!config.legendColumns || traj.legendColumn == null) return undefined;
-  return traj.legendColumn === 0 ? "legend" : "legend" + (traj.legendColumn + 1);
+// placeLegendAuto: what the legend card covers. Lines, markers, error bars
+// and text count fully, CI bands (a lighter cover) at BAND_INK; a reference
+// model's flat line and band not at all (they span the whole axis, so a
+// corner card never hides what they show). Marks are widened by INK_PAD px
+// and the card by CARD_PAD px, so a near miss counts too. Ties (within
+// TIE_SHARE of the card's area) go to the corner listed first in
+// LEGEND_CORNERS.
+const BAND_INK = 0.35, INK_PAD = 2, CARD_PAD = 4, TIE_SHARE = 0.005;
+let inkCanvas = null;
+
+/** Draw what the plot shows (visible traces and annotations) on a canvas the
+ *  size of the plot area, in its pixel coordinates; ink = alpha. */
+function plotInk(chartEl) {
+  const fl = chartEl._fullLayout, { w, h } = fl._size;
+  inkCanvas ??= document.createElement("canvas");
+  inkCanvas.width = Math.ceil(w);
+  inkCanvas.height = Math.ceil(h);
+  const ctx = inkCanvas.getContext("2d", { willReadFrequently: true });
+  ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  ctx.fillStyle = ctx.strokeStyle = "#000";
+  ctx.lineJoin = ctx.lineCap = "round";
+  const xa = fl.xaxis, ya = fl.yaxis;
+  const px = (x, y) => (x == null || y == null || !Number.isFinite(+y) ? null : [xa.l2p(x), ya.l2p(y)]);
+  // A path through the points; a gap (null) starts a new piece.
+  const trace = (pts) => {
+    ctx.beginPath();
+    let open = false;
+    for (const p of pts) {
+      if (!p) { open = false; continue; }
+      if (open) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]);
+      open = true;
+    }
+  };
+  const refGroups = new Set(chartEl.data.filter((t) => t._reference).map((t) => t.legendgroup));
+  for (const t of chartEl.data) {
+    if (t.visible === false || t.visible === "legendonly" || !t.x || !t.y) continue;
+    if (t._reference || (t.legendgroup != null && refGroups.has(t.legendgroup))) continue;
+    const pts = t.x.map((x, i) => px(x, t.y[i]));
+    if (t.fill === "toself") {
+      ctx.globalAlpha = BAND_INK;
+      trace(pts);
+      ctx.fill();
+      continue;
+    }
+    ctx.globalAlpha = 1;
+    const mode = t.mode ?? "lines+markers";
+    if (mode.includes("lines")) {
+      ctx.lineWidth = (t.line?.width ?? 2) + 2 * INK_PAD;
+      trace(pts);
+      ctx.stroke();
+    }
+    if (mode.includes("markers")) {
+      const r = (t.marker?.size ?? 6) / 2 + INK_PAD;
+      ctx.beginPath();
+      for (const p of pts) if (p) { ctx.moveTo(p[0] + r, p[1]); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI); }
+      ctx.fill();
+    }
+    const err = t.error_y;
+    if (err && err.visible !== false && Array.isArray(err.array)) {
+      ctx.lineWidth = (err.thickness ?? 2) + 2 * INK_PAD;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        if (!p) return;
+        const y = +t.y[i], hi = err.array[i] ?? 0, lo = (err.arrayminus ?? err.array)[i] ?? 0;
+        ctx.moveTo(p[0], ya.l2p(y + hi));
+        ctx.lineTo(p[0], ya.l2p(y - lo));
+      });
+      ctx.stroke();
+    }
+  }
+  // Text on the plot (e.g. a squeezed zone's caption) counts fully.
+  const svg = chartEl.querySelector(".main-svg")?.getBoundingClientRect();
+  if (svg) {
+    ctx.globalAlpha = 1;
+    chartEl.querySelectorAll(".infolayer .annotation").forEach((a) => {
+      const r = a.getBoundingClientRect();
+      ctx.fillRect(r.left - svg.left - fl._size.l, r.top - svg.top - fl._size.t, r.width, r.height);
+    });
+  }
+  return ctx;
+}
+
+/** config.legendPosition "auto": move the legend card to the corner where it
+ *  covers the least of the plot (scored on a raster of it, see plotInk).
+ *  Runs after each render and resize, not on legend clicks (the card stays
+ *  under the pointer); the corner is kept on the chart element for the
+ *  next render's layout, which then starts where it was. */
+function placeLegendAuto(chartEl) {
+  const fl = chartEl?._fullLayout;
+  if (!fl?.showlegend || isNarrowProgress()) return;
+  const card = chartEl.querySelector(".infolayer .legend .bg")?.getBoundingClientRect();
+  if (!card?.width) return;
+  const ctx = plotInk(chartEl);
+  const W = ctx.canvas.width, H = ctx.canvas.height;
+  const cover = (corner) => {
+    const c = LEGEND_CORNERS[corner];
+    const left = c.x * fl._size.w - (c.xanchor === "right" ? card.width : 0);
+    const top = (1 - c.y) * fl._size.h - (c.yanchor === "bottom" ? card.height : 0);
+    const x0 = Math.max(0, Math.floor(left - CARD_PAD)), y0 = Math.max(0, Math.floor(top - CARD_PAD));
+    const x1 = Math.min(W, Math.ceil(left + card.width + CARD_PAD));
+    const y1 = Math.min(H, Math.ceil(top + card.height + CARD_PAD));
+    if (x1 <= x0 || y1 <= y0) return 0;
+    const px = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    let sum = 0;
+    for (let i = 3; i < px.length; i += 4) sum += px[i];
+    return sum / 255;
+  };
+  const tie = card.width * card.height * TIE_SHARE;
+  let best = null, bestCover = Infinity;
+  for (const corner of Object.keys(LEGEND_CORNERS)) {
+    const c = cover(corner);
+    if (c < bestCover - tie) { best = corner; bestCover = c; }
+  }
+  // Also after a resize in the same corner: the LEGEND_PAD offset is in px.
+  const now = fl.legend;
+  const want = legendCorner(best, fl._size);
+  chartEl._legendCorner = best;
+  if (now.xanchor === want.xanchor && now.yanchor === want.yanchor
+      && Math.abs(now.x - want.x) * fl._size.w < 0.5 && Math.abs(now.y - want.y) * fl._size.h < 0.5) return;
+  Plotly.relayout(chartEl, {
+    "legend.x": want.x, "legend.y": want.y,
+    "legend.xanchor": want.xanchor, "legend.yanchor": want.yanchor,
+  });
+}
+
+/** After a render: place the legend (config.legendPosition "auto"), and
+ *  again whenever Plotly resizes the chart to its container. */
+function afterProgressDraw(config, drawn) {
+  if (config.legendPosition !== "auto") return;
+  const chartEl = document.getElementById("chart");
+  Promise.resolve(drawn).then(() => placeLegendAuto(chartEl));
+  if (chartEl?.on && !chartEl._legendAutoResizeBound) {
+    chartEl._legendAutoResizeBound = true;
+    chartEl.on("plotly_relayout", (ev) => {
+      if (ev && ("autosize" in ev || "width" in ev || "height" in ev)
+          && chartEl._lastProgressConfig?.legendPosition === "auto") placeLegendAuto(chartEl);
+    });
+  }
+}
+
+/** Layout fragment for Plotly's built-in legend. Dashboards using
+ *  config.legendColumns (NorOLMo) render a responsive HTML legend above the
+ *  chart instead (see renderProgressLegend), so Plotly's legend is hidden. */
+function legendLayout(config, narrow, plotSize) {
+  if (config.legendColumns) return {};
+  return { legend: legendFor(config, narrow, plotSize) };
+}
+
+/** Render the responsive multi-column HTML legend above `#chart` for
+ *  progress dashboards with `config.legendColumns` (NorOLMo). Clicking
+ *  toggles a trajectory; double-clicking isolates it; hovering emphasizes
+ *  its trace on the chart. */
+function renderProgressLegend(config, trajectories, bandCount, traces) {
+  const chartEl = document.getElementById("chart");
+  if (!chartEl) return;
+  let root = document.getElementById("progress-legend");
+  if (!config.legendColumns || trajectories.length <= 1) {
+    if (root) root.hidden = true;
+    return;
+  }
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "progress-legend";
+    root.className = "progress-legend";
+    root.setAttribute("role", "region");
+    root.setAttribute("aria-label", "Chart legend");
+    chartEl.before(root);
+  }
+  root.hidden = false;
+  if (!chartEl._legendHidden) chartEl._legendHidden = new Set();
+  const hidden = chartEl._legendHidden;
+  const keys = trajectories.map((t) => t.key || t.name);
+  if (traces && hidden.size) {
+    for (const t of traces) {
+      if (hidden.has(t.legendgroup)) t.visible = "legendonly";
+    }
+  }
+
+  const applyVisibility = () => {
+    const data = chartEl.data || [];
+    const vis = data.map((t) => (hidden.has(t.legendgroup) ? "legendonly" : true));
+    if (data.length) Plotly.restyle(chartEl, { visible: vis });
+    root.querySelectorAll(".pl-item").forEach((btn) => {
+      const off = hidden.has(btn.dataset.key);
+      btn.classList.toggle("is-hidden", off);
+      btn.setAttribute("aria-pressed", String(!off));
+    });
+  };
+
+  const cols = config.legendColumns.map((col, idx) => ({ title: col.title, idx, items: [] }));
+  trajectories.forEach((traj, i) => {
+    const colIdx = traj.legendColumn ?? 0;
+    const col = cols[colIdx] || cols[0];
+    col.items.push({ traj, lineIdx: bandCount + i });
+  });
+
+  const NS = "http://www.w3.org/2000/svg";
+  root.replaceChildren(...cols.filter((c) => c.items.length).map((col) => {
+    const sec = document.createElement("div");
+    sec.className = "pl-col";
+    const h = document.createElement("div");
+    h.className = "pl-col-title";
+    h.textContent = col.title;
+    const list = document.createElement("div");
+    list.className = "pl-list";
+    for (const { traj, lineIdx } of col.items) {
+      const key = traj.key || traj.name;
+      const off = hidden.has(key);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pl-item" + (traj.emphasized ? " pl-emphasized" : "") + (off ? " is-hidden" : "");
+      btn.dataset.key = key;
+      btn.setAttribute("aria-pressed", String(!off));
+      btn.title = `${traj.name} — click to toggle, double-click to isolate`;
+
+      const sw = document.createElement("span");
+      sw.className = "pl-swatch";
+      sw.setAttribute("aria-hidden", "true");
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 20 12");
+      svg.setAttribute("width", "20");
+      svg.setAttribute("height", "12");
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("x1", "1"); line.setAttribute("y1", "6");
+      line.setAttribute("x2", "19"); line.setAttribute("y2", "6");
+      line.setAttribute("stroke", traj.color);
+      line.setAttribute("stroke-width", traj.emphasized ? "3" : "2");
+      line.setAttribute("stroke-linecap", "round");
+      svg.append(line);
+      if (traj.emphasized) {
+        const star = document.createElementNS(NS, "polygon");
+        star.setAttribute("points", "10,1.2 11.4,4.3 14.8,4.6 12.2,6.8 13,10.1 10,8.3 7,10.1 7.8,6.8 5.2,4.6 8.6,4.3");
+        star.setAttribute("fill", traj.color);
+        svg.append(star);
+      } else {
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("cx", "10"); dot.setAttribute("cy", "6"); dot.setAttribute("r", "3");
+        dot.setAttribute("fill", traj.color);
+        svg.append(dot);
+      }
+      sw.append(svg);
+
+      const lbl = document.createElement("span");
+      lbl.className = "pl-label";
+      lbl.textContent = traj.name;
+      btn.append(sw, lbl);
+
+      const emphasize = () => { if (!hidden.has(key)) setTraceEmphasis(lineIdx); };
+      const clearEmphasis = () => setTraceEmphasis(null);
+      btn.addEventListener("mouseenter", emphasize);
+      btn.addEventListener("mouseleave", clearEmphasis);
+      btn.addEventListener("focus", emphasize);
+      btn.addEventListener("blur", clearEmphasis);
+      btn.addEventListener("click", () => {
+        if (hidden.has(key)) hidden.delete(key); else hidden.add(key);
+        setTraceEmphasis(null);
+        applyVisibility();
+      });
+      btn.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        const onlyThis = keys.every((k) => k === key ? !hidden.has(k) : hidden.has(k));
+        hidden.clear();
+        if (!onlyThis) keys.forEach((k) => { if (k !== key) hidden.add(k); });
+        setTraceEmphasis(null);
+        applyVisibility();
+      });
+      list.append(btn);
+    }
+    sec.append(h, list);
+    return sec;
+  }));
 }
 
 /** With config.xRangeTight, pin the x-axis to the first/last checkpoint
- *  (token units) across all trajectories plus a small margin (3% of the
- *  span on either side, config.xRangePad to change), replacing Plotly's
- *  larger autorange padding so the data spans almost the full plot width
- *  while the edge markers and the outermost tick label still fit. Returns
+ *  across all trajectories plus a small margin (3% of the plotted span on
+ *  either side, config.xRangePad to change), replacing Plotly's larger
+ *  autorange padding so the data spans almost the full plot width while the
+ *  edge markers and the outermost tick label still fit. In plot units (the
+ *  token count, unless the axis is squeezed: see makeXScale). Returns
  *  undefined when disabled or degenerate (single x value). */
-function tightXRange(config, trajectories) {
+function tightXRange(config, trajectories, scale) {
   if (!config.xRangeTight) return undefined;
-  let min = Infinity, max = -Infinity;
-  for (const traj of trajectories) {
-    if (traj.reference) continue;
-    for (const x of traj.checkpoints()) {
-      const t = config.xToTokens(x);
-      if (t < min) min = t;
-      if (t > max) max = t;
-    }
-  }
+  const xs = runCheckpointXs(config, trajectories);
+  if (!xs.length) return undefined;
+  if (config.originPoint) xs.push(config.originPoint.x);
+  xs.sort((a, b) => a - b);
+  const min = scale.toPlot(xs[0]), max = scale.toPlot(xs[xs.length - 1]);
   if (!(min < max)) return undefined;
   const pad = (max - min) * (config.xRangePad ?? 0.03);
   return [min - pad, max + pad];
+}
+
+// A squeezed x-axis (config.xSqueeze: the factor): the stretches of the axis that only
+// context runs cover — trajectories flagged `context`, on norprelude
+// Prelude's own 2T-token anneal between the Norwegian-centric anneals — are
+// drawn at a smaller scale, so the other runs keep most of the plot's
+// width. Squeezed is, of the widest gap between the other runs'
+// checkpoints when it is wider than the rest of their span, and of a
+// stretch the context runs add before or after them, the part a context
+// run spans (from its first to its last checkpoint), if wider than that
+// rest: so a step from a context run's last checkpoint to the next run's
+// stays at full scale. Its start is rounded up to a round number of
+// tokens. Each squeezed
+// stretch is a tinted band labelled with its factor, with ticks at its own
+// spacing. As the plotted x is then no longer the token count, the ticks are
+// placed and labelled here, and the hover and the data export map x back.
+// Without a squeeze, plot x = tokens.
+
+const IDENTITY_X_SCALE = { toPlot: (t) => t, toTokens: (x) => x, zones: [], factor: 1 };
+
+/** The mapping between tokens and plot x for the runs shown: identity, or
+ *  squeezed by `factor` in `zones` — [{ lo, hi }] in tokens, { from, to }
+ *  on the plot. */
+function makeXScale(config, trajectories) {
+  if (!config.xSqueeze) return IDENTITY_X_SCALE;
+  const all = runCheckpointXs(config, trajectories);
+  const focus = runCheckpointXs(config, trajectories.filter((t) => !t.context));
+  const spans = trajectories.filter((t) => t.context && !t.reference)
+    .map((t) => runCheckpointXs(config, [t])).filter((xs) => xs.length > 1)
+    .map((xs) => [xs[0], xs[xs.length - 1]]);
+  if (focus.length < 2 || !spans.length) return IDENTITY_X_SCALE;
+  let gap = 0, at = -1;
+  for (let i = 0; i + 1 < focus.length; i++) {
+    if (focus[i + 1] - focus[i] > gap) { gap = focus[i + 1] - focus[i]; at = i; }
+  }
+  const span = focus[focus.length - 1] - focus[0];
+  const inner = gap > span - gap ? [focus[at], focus[at + 1]] : null;
+  const rest = span - (inner ? gap : 0);
+  const clipped = [
+    [all[0], focus[0]],
+    ...(inner ? [inner] : []),
+    [focus[focus.length - 1], all[all.length - 1]],
+  ].flatMap(([lo, hi]) => spans.map(([a, b]) => [Math.max(lo, a), Math.min(hi, b)]))
+    .filter(([lo, hi]) => hi > lo)
+    .sort((p, q) => p[0] - q[0]);
+  // Context runs' spans can overlap: merge.
+  const intervals = [];
+  for (const [lo, hi] of clipped) {
+    const prev = intervals[intervals.length - 1];
+    if (prev && lo <= prev[1]) prev[1] = Math.max(prev[1], hi);
+    else intervals.push([lo, hi]);
+  }
+  for (let i = intervals.length - 1; i >= 0; i--) {
+    // Its start, rounded up to a round number of tokens (the 1/2/5 × 10^n
+    // at least a tenth of the span kept at full scale): it is ticked
+    // (squeezedXAxis), so 250B rather than 237B. Its end stays on the
+    // context run's last checkpoint.
+    const unit = niceStep(rest / 10);
+    const [lo, hi] = [Math.ceil(intervals[i][0] / unit) * unit, intervals[i][1]];
+    if (hi - lo <= rest) intervals.splice(i, 1);
+    else intervals[i] = [lo, hi];
+  }
+  const factor = config.xSqueeze;
+  if (!intervals.length || !(factor > 1)) return IDENTITY_X_SCALE;
+  const toPlot = (t) => {
+    let x = t;
+    for (const [lo, hi] of intervals) {
+      if (t <= lo) break;
+      x -= (Math.min(t, hi) - lo) * (1 - 1 / factor);
+    }
+    return x;
+  };
+  const zones = intervals.map(([lo, hi]) => ({ lo, hi, from: toPlot(lo), to: toPlot(hi) }));
+  const toTokens = (x) => {
+    let t = x;
+    for (const z of zones) {
+      if (x <= z.from) break;
+      t += (Math.min(x, z.to) - z.from) * (factor - 1);
+    }
+    return t;
+  };
+  return { toPlot, toTokens, zones, factor };
+}
+
+/** Keep the plotted x-scale on the chart, for the hover's token count. */
+function setXScale(scale) {
+  const chartEl = document.getElementById("chart");
+  if (chartEl) chartEl._xScale = scale;
+}
+
+/** Tick values every `step` tokens over [lo, hi] (tokens). */
+function ticksBetween(lo, hi, step) {
+  const ticks = [];
+  for (let k = Math.ceil(lo / step); k * step <= hi; k++) ticks.push(k * step);
+  return ticks;
+}
+
+/** The smallest 1/2/5 × 10^n at least `rough`. */
+function niceStep(rough) {
+  const base = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 5, 10].map((m) => m * base).find((s) => s >= rough * (1 - 1e-9));
+}
+
+/** "−50B", "0", "300B", "2.05T": a tick label in the style of Plotly's own
+ *  ("B" exponent format), with as many decimals as the step needs. */
+function formatTokenTick(t, step) {
+  if (Math.abs(t) < step / 2) return "0";
+  const abs = Math.abs(t);
+  const [div, suffix] = abs >= 1e12 ? [1e12, "T"] : abs >= 1e9 ? [1e9, "B"]
+    : abs >= 1e6 ? [1e6, "M"] : abs >= 1e3 ? [1e3, "k"] : [1, ""];
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step / div) - 1e-9));
+  return (t < 0 ? "−" : "") + Number((abs / div).toFixed(decimals)) + suffix;
+}
+
+/** "8×", "12×": a squeeze factor, rounded. */
+function formatFactor(f) {
+  return (f < 10 ? Number(f.toFixed(1)) : Math.round(f)) + "×";
+}
+
+/** Layout of a squeezed x-axis: ticks at Plotly's own spacing (one per
+ *  ≥80px, 1/2/5 × 10^n tokens) at full scale, in the squeezed zones as
+ *  close as the minimum gap allows (the smallest 1/2/5 × 10^n at least
+ *  that gap on the plot), and at the start of each zone (its first point,
+ *  owner's request), a tick closer than 0.4 step or 48px to the one
+ *  before it dropped (before a zone's start: that one); gridlines every
+ *  full-scale step, also without a tick (owner's request: in a zone they
+ *  are `factor` times as dense); and per zone a tinted band below the
+ *  gridlines, captioned with its factor at the top ("16× compressed", or
+ *  "16×" in a narrow band). */
+function squeezedXAxis(scale, range, plotWidth) {
+  const nt = Math.min(Math.max(plotWidth / 80, 4), 9) + 1;
+  const step = niceStep((range[1] - range[0]) / nt);
+  const minGap = Math.max(step * 0.4, 48 * (range[1] - range[0]) / plotWidth);
+  const zoneStep = niceStep(minGap * scale.factor);
+  // The axis in pieces, as tokens: full scale between the zones.
+  const pieces = [];
+  let cursor = scale.toTokens(range[0]);
+  for (const z of scale.zones) {
+    pieces.push([cursor, z.lo, step], [z.lo, z.hi, zoneStep]);
+    cursor = z.hi;
+  }
+  pieces.push([cursor, scale.toTokens(range[1]), step]);
+  const ticks = new Map();   // tokens → label
+  for (const [lo, hi, s] of pieces) {
+    for (const t of ticksBetween(lo, hi, s)) if (!ticks.has(t)) ticks.set(t, formatTokenTick(t, s));
+  }
+  const starts = new Set(scale.zones.map((z) => z.lo));
+  for (const t of starts) ticks.set(t, formatTokenTick(t, step));
+  const kept = [];
+  const tooClose = (t) => kept.length && scale.toPlot(t) - scale.toPlot(kept[kept.length - 1]) < minGap;
+  for (const t of [...ticks.keys()].sort((a, b) => a - b)) {
+    if (starts.has(t)) {
+      while (tooClose(t) && !starts.has(kept[kept.length - 1])) kept.pop();
+    } else if (tooClose(t)) continue;
+    kept.push(t);
+  }
+  // Gridlines at the full-scale step all along the axis, where no tick is:
+  // in a zone `factor` times as dense, which shows the squeeze.
+  const keptSet = new Set(kept);
+  const minorGrid = ticksBetween(scale.toTokens(range[0]), scale.toTokens(range[1]), step)
+    .filter((t) => !keptSet.has(t)).map(scale.toPlot);
+  const tint = getComputedStyle(document.documentElement).getPropertyValue("--bg-subtle").trim() || "#f4f7fa";
+  // "16× compressed", or "16×" where that does not fit the band (on phones;
+  // width estimated as in measureYAxisMarginLeft's fallback).
+  const caption = (bandPx) => {
+    const text = formatFactor(scale.factor) + " compressed";
+    return text.length * AXIS_TITLE_FONT.size * 0.58 + 8 <= bandPx ? text : formatFactor(scale.factor);
+  };
+  return {
+    xaxis: {
+      tickmode: "array",
+      tickvals: kept.map(scale.toPlot),
+      ticktext: kept.map((t) => ticks.get(t)),
+      minor: { tickmode: "array", tickvals: minorGrid, showgrid: true, gridcolor: GRID_COLOR, ticks: "" },
+    },
+    shapes: scale.zones.map((z) => ({
+      type: "rect", layer: "below", xref: "x", yref: "paper",
+      x0: z.from, x1: z.to, y0: 0, y1: 1,
+      fillcolor: tint, line: { width: 0 },
+    })),
+    annotations: scale.zones.map((z) => ({
+      xref: "x", yref: "paper", x: (z.from + z.to) / 2, y: 1, yanchor: "top", yshift: -4,
+      text: caption((z.to - z.from) * plotWidth / (range[1] - range[0])), showarrow: false,
+      font: { ...AXIS_TITLE_FONT },
+    })),
+  };
 }
 
 /** Resolve titlePrefix (string or function-returning-string). Returns "X – " or "". */
@@ -280,44 +838,166 @@ function runCheckpointXs(config, trajectories) {
   return [...xs].sort((a, b) => a - b);
 }
 
+/** A trajectory's legend group: its stable key, not its display name —
+ *  names can repeat across trajectories, and Plotly merges same-group
+ *  entries (killing the tracegroupgap between them and tying their legend
+ *  toggles) — unless it names a `legendGroup` on purpose: trajectories
+ *  sharing one share a legend entry (the first's), toggle together and are
+ *  emphasized together (norprelude's two anneals on the same mixture). */
+function legendGroupOf(traj) {
+  return traj.legendGroup || traj.key || traj.name;
+}
+
+/** Plotly's "dash" pattern at line width `w`, in px. Plotly scales its
+ *  named patterns with the line width, so a reference line thickened on
+ *  hover would shift its dashes; in px they stay put. */
+function fixedDash(w) {
+  const d = 3 * Math.max(w, 3);
+  return `${d}px,${d}px`;
+}
+
 /** Append one plotted run to the trace lists: its CI band (into `traces`,
  *  which paints below all lines) when `cis` is non-null, and its line trace
- *  (into `lineTraces`). */
+ *  (into `lineTraces`) — without a legend entry of its own when an earlier
+ *  run of its legend group has one. A `markersOnly` run's band has no
+ *  width: its CI is drawn as an error bar instead (the band stays, for
+ *  the data export). */
 function pushRunTraces(traces, lineTraces, config, traj, { xs, ys, cis, name, color, lgroup, customdata }) {
-  const lref = legendRefFor(config, traj);
   const emph = emphasisFor(traj);
-  if (cis) {
-    const band = makeBandTrace(xs, ys, cis, color, lgroup);
-    if (band) {
-      if (lref) band.legend = lref;
-      traces.push(band);
-    }
+  const hidden = document.getElementById("chart")?._legendHidden?.has(lgroup);
+  const band = cis ? makeBandTrace(xs, ys, cis, color, lgroup) : null;
+  if (band) {
+    if (hidden) band.visible = "legendonly";
+    traces.push(band);
   }
+  const errorBars = traj.markersOnly && band && {
+    type: "data", symmetric: false,
+    array: cis.map((c) => c?.hiDist ?? 0), arrayminus: cis.map((c) => c?.loDist ?? 0),
+    color: hexToRgba(color, 0.5), thickness: 2, width: 0,
+  };
   lineTraces.push({
-    x: xs, y: ys, mode: traj.reference ? "lines" : "lines+markers", name,
+    x: xs, y: ys, mode: traj.reference ? "lines" : traj.markersOnly ? "markers" : "lines+markers", name,
     legendgroup: lgroup,
-    ...(lref && { legend: lref }),
+    ...(lineTraces.some((t) => t.legendgroup === lgroup) && { showlegend: false }),
+    ...(hidden && { visible: "legendonly" }),
     ...(traj.zorder != null && { zorder: traj.zorder }),
-    line: { color, width: emph.baseW, ...(traj.reference && { dash: "dash" }) },
+    line: { color, width: emph.baseW, ...(traj.reference && { dash: fixedDash(emph.baseW) }) },
     marker: { size: emph.baseS, symbol: emph.symbol },
+    ...(errorBars && { error_y: errorBars }),
     _emph: emph,
     _reference: !!traj.reference,
+    _key: traj.key ?? traj.name,
+    // Its band, for the data export (a legend group can hold several runs).
+    ...(band && { _band: band }),
     customdata,
     hoverinfo: "none",
   });
 }
 
+/** Light grey of the lines joining a run to the run it starts from
+ *  (opaque; drawn over the CI bands, so they don't tint it). */
+const CONNECTOR_COLOR = "#d1d5db";
+
+/** A light-grey line from the last plotted point of the run a trajectory
+ *  starts from (`connectFrom`, that run's key) to the trajectory's first —
+ *  or from config.originPoint (`connectFrom` its key): an invisible point
+ *  at its token count, the score extrapolated linearly from the first two
+ *  plotted points of its `from` run (the same score with one point); its
+ *  score is added to `fitValues`, so the y-range fits it. Placed between
+ *  the bands and the lines (over the bands, under the lines), without
+ *  hover or legend entry, shown only while the runs at its ends are
+ *  (syncConnectors). */
+function pushConnectors(traces, trajectories, lineTraces, config, scale, fitValues) {
+  const lineOf = new Map(lineTraces.map((t) => [t._key, t]));
+  const points = (t) => t.x.map((x, k) => [x, t.y[k]]).filter(([, y]) => y != null);
+  const origin = config.originPoint;
+  let originXY = null;
+  if (origin && lineOf.has(origin.from)) {
+    const [p, q] = points(lineOf.get(origin.from));
+    if (p) {
+      const tp = scale.toTokens(p[0]);
+      const slope = q ? (q[1] - p[1]) / (scale.toTokens(q[0]) - tp) : 0;
+      originXY = [scale.toPlot(origin.x), p[1] + slope * (origin.x - tp)];
+      fitValues.push(originXY[1]);
+    }
+  }
+  for (const traj of trajectories) {
+    const to = lineOf.get(traj.key ?? traj.name);
+    if (traj.connectFrom == null || !to) continue;
+    const fromOrigin = origin && traj.connectFrom === origin.key;
+    const from = !fromOrigin && lineOf.get(traj.connectFrom);
+    const a = fromOrigin ? originXY : from && points(from).at(-1);
+    const b = points(to)[0];
+    if (!a || !b) continue;
+    traces.push({
+      x: [a[0], b[0]], y: [a[1], b[1]], mode: "lines", showlegend: false, hoverinfo: "skip",
+      line: { color: CONNECTOR_COLOR, width: LINE_WIDTH },
+      _connector: fromOrigin ? [to.legendgroup] : [from.legendgroup, to.legendgroup],
+    });
+  }
+}
+
+/** Show a connector only while the runs at both its ends are shown: a
+ *  legend click toggles a run's legend group, which a connector is not in.
+ *  Bound once, on Plotly's restyle event (fired by legend clicks). */
+function syncConnectors(chartEl) {
+  const data = chartEl.data || [];
+  const shownGroups = new Set(data
+    .filter((t) => !t._connector && t.fill !== "toself" && t.visible !== false && t.visible !== "legendonly")
+    .map((t) => t.legendgroup));
+  const idx = [], visible = [];
+  data.forEach((t, i) => {
+    if (!t._connector) return;
+    const v = t._connector.every((g) => shownGroups.has(g));
+    if ((t.visible !== false) !== v) { idx.push(i); visible.push(v); }
+  });
+  if (idx.length) Plotly.restyle(chartEl, { visible }, idx);
+}
+
+function attachConnectorSync(chartEl) {
+  if (!chartEl?.on || chartEl._connectorSyncBound) return;
+  chartEl._connectorSyncBound = true;
+  chartEl.on("plotly_restyle", () => syncConnectors(chartEl));
+}
+
 /** Shared layout for the progress charts. */
-function progressLayout(config, trajectories, yRange, showlegend) {
-  const xRange = tightXRange(config, trajectories);
-  document.getElementById("chart")?.classList.toggle(
-    "legend-card", !config.legendColumns && config.legendPosition === "top-left");
+function progressLayout(config, trajectories, yRange, showlegend, scale) {
+  const narrow = isNarrowProgress();
+  const useHtmlLegend = !!config.legendColumns;
+  const showPlotlyLegend = !useHtmlLegend && showlegend;
+  const xRange = tightXRange(config, trajectories, scale);
+  const chartEl = document.getElementById("chart");
+  chartEl?.classList.toggle(
+    "legend-card", !narrow && !useHtmlLegend && showPlotlyLegend);
+  const marginB = narrow && showPlotlyLegend ? 90 : 50;
+  const plotH = Math.max(120, (chartEl?.clientHeight || 500) - 8 - marginB);
+  const margin = {
+    l: measureYAxisMarginLeft(yRange, plotH, narrow ? { baseLeft: 4, minMargin: 46 } : { baseLeft: 88, minMargin: 105 }),
+    r: narrow ? 8 : 4,
+    t: 8,
+    b: marginB,
+  };
+  const plotW = (chartEl?.clientWidth || 800) - margin.l - margin.r;
+  const squeezed = scale.zones.length && xRange
+    ? squeezedXAxis(scale, xRange, plotW)
+    : null;
   return getPlotlyLayout({
-    margin: { l: 105, r: 4, t: 8, b: 50 },
-    xaxis: { automargin: false, title: config.xAxisLabel, ...(xRange && { range: xRange }) },
-    yaxis: makeYAxis(yRange),
-    ...(showlegend !== undefined && { showlegend }),
-    ...legendLayout(config),
+    margin,
+    xaxis: {
+      automargin: false,
+      tickfont: { ...X_TICK_FONT },
+      title: axisTitleSpec(config.xAxisLabel ? capitalize(config.xAxisLabel) : ""),
+      ...(xRange && { range: xRange }),
+      ...squeezed?.xaxis,
+      ...(config.lockAxes && { fixedrange: true }),
+    },
+    yaxis: { ...makeYAxis(yRange), ...(config.lockAxes && { fixedrange: true }) },
+    // config.lockAxes: no zooming or panning (box, scroll, double-click or
+    // touch), as on the comparison charts.
+    ...(config.lockAxes && { dragmode: false }),
+    showlegend: !!showPlotlyLegend,
+    ...legendLayout(config, narrow, { w: plotW, h: plotH }),
+    ...(squeezed && { shapes: squeezed.shapes, annotations: squeezed.annotations }),
   });
 }
 
@@ -405,7 +1085,9 @@ function onProgressUnhover() {
   clearTimeout(unhoverTimer);
   unhoverTimer = setTimeout(() => {
     unhoverTimer = null;
-    setTraceEmphasis(null);
+    const chartEl = document.getElementById("chart");
+    if (chartEl) chartEl._pointHover = false;
+    setTraceEmphasis(chartEl ? restingEmphasis(chartEl) : null);
     hideTooltip();
   }, 0);
 }
@@ -426,6 +1108,7 @@ function makeHoverHandler(config) {
         pt = { x: tr.x[j], y: tr.y[j], customdata: tr.customdata?.[j], data: tr, curveNumber: emphasized, pointNumber: j };
       }
     }
+    if (chartEl) chartEl._pointHover = true;
     setTraceEmphasis(pt.curveNumber);
     const fmt = scoreDecimals();
     const scoreStr = Number(pt.y).toFixed(fmt);
@@ -442,11 +1125,12 @@ function makeHoverHandler(config) {
       body = "Score: " + scoreStr + ciStr;
     }
 
+    const xTokens = (chartEl?._xScale || IDENTITY_X_SCALE).toTokens(pt.x);
     const title = pt.data._reference
       ? pt.data.name
       : config.hoverXFormat
-        ? config.hoverXFormat(pt.x, pt.data.name)
-        : `${pt.data.name || ""} — ${pt.x}${config.xAxisLabel ? " " + config.xAxisLabel.replace(/^\w/, "") : ""}`;
+        ? config.hoverXFormat(xTokens, pt.data.name)
+        : `${pt.data.name || ""} — ${xTokens}${config.xAxisLabel ? " " + config.xAxisLabel : ""}`;
 
     showTooltip(data.event, title, body, "", "");
   };
@@ -458,6 +1142,7 @@ function makeHoverHandler(config) {
 
 function renderAggregateProgress(config) {
   const trajectories = config.getTrajectories();
+  const scale = makeXScale(config, trajectories);
   const macro = isMacroSelection();
   const useCI = wantCI();
   const needAll = normNeedsAllValues();
@@ -509,14 +1194,17 @@ function renderAggregateProgress(config) {
   const series = [];
   let baseline = null;
   const fitValues = [];
+  const plottedTrajs = [];
   for (const traj of trajectories) {
     const xValues = traj.checkpoints();
     if (!xValues.length) continue;
+    plottedTrajs.push(traj);
     const refXs = traj.reference ? runCheckpointXs(config, trajectories) : null;
     const aggResults = refXs
       ? Array(refXs.length).fill(aggregateAt(traj, xValues[0], state.currentShot, useCI))
       : xValues.map((x) => aggregateAt(traj, x, state.currentShot, useCI));
-    const xs = refXs || xValues.map(config.xToTokens);
+    const tokenXs = refXs || xValues.map(config.xToTokens);
+    const xs = tokenXs.map(scale.toPlot);
     const ys = aggResults.map((r) => r ? r.score : null);
     const cis = useCI ? aggResults.map((r) => r ? r.ci : null) : null;
     collectFitValues(fitValues, ys, cis);
@@ -524,30 +1212,35 @@ function renderAggregateProgress(config) {
       xs, ys, cis,
       name: traj.name,
       color: traj.color,
-      // Group by stable key, not display name — names can repeat across
-      // trajectories, and Plotly merges same-group entries (killing the
-      // tracegroupgap between them and tying their legend toggles).
-      lgroup: traj.key || traj.name,
+      lgroup: legendGroupOf(traj),
       customdata: aggResults.map((r) => r ? { count: r.count, ci: r.ci } : null),
     });
     if (config.onSeries && !traj.reference) {
       if (baseline == null) baseline = chanceBaseline(traj, state.currentShot);
-      series.push({ name: traj.name, key: traj.key || traj.name, xs, ys });
+      series.push({ name: traj.name, key: traj.key || traj.name, xs: tokenXs, ys });
     }
   }
-  traces.push(...lineTraces);
+  const connectors = [];
+  pushConnectors(connectors, plottedTrajs, lineTraces, config, scale, fitValues);
+  const bandCount = traces.length + connectors.length;   // the lines' offset
+  traces.push(...connectors, ...lineTraces);
 
   const yRange = config.yRangeFit
     ? computeFitRange(fitValues)
     : computeYRange(allYValues, !!config.yRangeSkipFirst, config.yMaxHeadroom || 0);
-  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1);
-  plotChart(traces, layout, config.plotlyConfig, makeHoverHandler(config), onProgressUnhover);
+  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1, scale);
+  setXScale(scale);
+  renderProgressLegend(config, plottedTrajs, bandCount, traces);
+  const drawn = plotChart(traces, layout, config.plotlyConfig, makeHoverHandler(config), onProgressUnhover);
+  attachConnectorSync(document.getElementById("chart"));
+  afterProgressDraw(config, drawn);
   if (config.onSeries) config.onSeries(series, baseline ?? 0);
 }
 
 function renderSingleProgress(config, benchmark) {
   if (!state.metricsSetup[benchmark]) return;
   const trajectories = config.getTrajectories();
+  const scale = makeXScale(config, trajectories);
   const metric = getEffectiveMetric(benchmark);
   const useCI = wantCI();
   const needAll = normNeedsAllValues();
@@ -570,13 +1263,16 @@ function renderSingleProgress(config, benchmark) {
   const series = [];
   let baseline = null;
   const fitValues = [];
+  const plottedTrajs = [];
   for (const traj of trajectories) {
     let xValues = traj.checkpoints();
     if (!xValues.length) continue;
+    plottedTrajs.push(traj);
     const refXs = traj.reference ? runCheckpointXs(config, trajectories) : null;
     if (refXs) xValues = refXs.map(() => xValues[0]);
     const allRaw = refFor(traj, state.currentShot);
-    const xs = refXs || xValues.map(config.xToTokens);
+    const tokenXs = refXs || xValues.map(config.xToTokens);
+    const xs = tokenXs.map(scale.toPlot);
     const ys = xValues.map((x) => {
       const raw = getScore(traj.dataSource, x, benchmark, state.currentShot, metric);
       return raw == null ? null : applyNorm(raw, benchmark, allRaw, metric);
@@ -590,7 +1286,7 @@ function renderSingleProgress(config, benchmark) {
       xs, ys, cis,
       name: traj.name,
       color: traj.color,
-      lgroup: traj.key || traj.name,
+      lgroup: legendGroupOf(traj),
       customdata: (cis || ys.map(() => null)).map((c) => c ? { ci: c } : null),
     });
     if (config.onSeries && !traj.reference) {
@@ -600,19 +1296,31 @@ function renderSingleProgress(config, benchmark) {
         baseline = hasRandomBaseline(metric)
           ? applyNorm(taskRandomBaseline(benchmark, metric), benchmark, allRaw, metric) : 0;
       }
-      series.push({ name: traj.name, key: traj.key || traj.name, xs, ys });
+      series.push({ name: traj.name, key: traj.key || traj.name, xs: tokenXs, ys });
     }
   }
-  traces.push(...lineTraces);
+  const connectors = [];
+  pushConnectors(connectors, plottedTrajs, lineTraces, config, scale, fitValues);
+  const bandCount = traces.length + connectors.length;   // the lines' offset
+  traces.push(...connectors, ...lineTraces);
 
   const yRange = config.yRangeFit
     ? computeFitRange(fitValues)
     : (state.currentNormalization !== "none" || tight || rawScale)
       ? computeYRange(allYVals, tight, config.yMaxHeadroom || 0, rawScale)
       : [0, computeYMax(allYVals)];
-  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1);
-  plotChart(traces, layout, config.plotlyConfig, makeHoverHandler(config), onProgressUnhover);
-  if (config.onSeries) config.onSeries(series, baseline ?? 0);
+  const layout = progressLayout(config, trajectories, yRange, trajectories.length > 1, scale);
+  setXScale(scale);
+  renderProgressLegend(config, plottedTrajs, bandCount, traces);
+  const drawn = plotChart(traces, layout, config.plotlyConfig, makeHoverHandler(config), onProgressUnhover);
+  attachConnectorSync(document.getElementById("chart"));
+  afterProgressDraw(config, drawn);
+  if (config.onSeries) {
+    config.onSeries(series, baseline ?? 0, {
+      lowerIsBetter: isLowerIsBetter(metric),
+      hasBaseline: hasRandomBaseline(metric),
+    });
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -641,9 +1349,9 @@ function getChartTitleText(config) {
   if (sel === "__custom__" || sel === "__custom_macro__") return lead + avg + " across " + n + " selected " + type + "tasks (" + shot + ")";
   if (sel.startsWith("__cat__")) return lead + avg + " across " + sel.slice(7) + " " + type + "tasks (" + shot + ")";
   if (sel.startsWith("__eval__")) return lead + avg + " across " + sel.slice(8) + " tasks (" + shot + ")";
-  if (sel === "__lang__nob") return lead + avg + " across Bokmål tasks (" + shot + ")";
-  if (sel === "__lang__nno") return lead + avg + " across Nynorsk tasks (" + shot + ")";
-  if (sel === "__lang__sme") return lead + avg + " across Northern Sámi tasks (" + shot + ")";
+  if (sel === "__lang__nob") return lead + avg + " across Bokmål " + type + "tasks (" + shot + ")";
+  if (sel === "__lang__nno") return lead + avg + " across Nynorsk " + type + "tasks (" + shot + ")";
+  if (sel === "__lang__sme") return lead + avg + " across Northern Sámi " + type + "tasks (" + shot + ")";
   if (state.metricsSetup[sel]) return lead + formatTitleWithShot(defaultTaskDisplayName(sel), shot);
   return lead.replace(/ — $/, "");
 }
@@ -683,6 +1391,9 @@ function getProgressAggregateDescription() {
   else if (sel === "__custom__" || sel === "__custom_macro__") scope = count + " selected " + type + "tasks" + macroNote;
   else if (sel.startsWith("__cat__")) scope = count + " " + type + "tasks in the \"" + sel.slice(7) + "\" category";
   else if (sel.startsWith("__eval__")) scope = "all " + count + " " + sel.slice(8) + " tasks";
+  else if (sel === "__lang__nob") scope = count + " Bokmål " + type + "tasks";
+  else if (sel === "__lang__nno") scope = count + " Nynorsk " + type + "tasks";
+  else if (sel === "__lang__sme") scope = count + " Northern Sámi " + type + "tasks";
 
   const avgDesc = macro
     ? "Scores are first averaged within each task category, then averaged across categories. This gives equal weight to each category regardless of how many tasks it contains. "

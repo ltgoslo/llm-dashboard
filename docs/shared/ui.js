@@ -90,6 +90,7 @@ function positionTooltip(tooltip, event) {
 /** Attach a hover tooltip to a DOM element. `contentFn` returns {title, body, footer, meta}. */
 export function attachTooltip(element, contentFn) {
   element.addEventListener("mouseenter", (e) => {
+    clearTimeout(tooltipTimeout);
     tooltipTimeout = setTimeout(() => {
       const c = contentFn();
       if (c) showTooltip(e, c.title, c.body, c.footer, c.meta);
@@ -135,11 +136,17 @@ export function setChartHeader(titleText, desc) {
 // Control-bar tooltips
 // ─────────────────────────────────────────────────────────────
 
-// Tooltip text shown when the user hovers each control-bar setting.
+// Tooltip text shown when the user hovers each control-bar setting's label.
 // `anchor` is a selector for any element inside the control's wrapper;
-// the tooltip is attached to the nearest enclosing .control-group so
-// hovering the label OR the input both trigger it.
+// the tooltip is attached to the control group's label (or its text <span>
+// when the label wraps a checkbox) so hovering the interactive control itself
+// doesn't trigger a tooltip.
 const CONTROL_TOOLTIPS = [
+  {
+    anchor: "#task-select",
+    title: "Task",
+    body: "Choose an aggregate across all tasks (by category or by task), a category or language subset, or inspect an individual benchmark.",
+  },
   {
     anchor: ".shot-toggle",
     title: "Shots",
@@ -154,6 +161,16 @@ const CONTROL_TOOLTIPS = [
     anchor: "#norm-select",
     title: "Rescaling",
     body: "How task scores are rescaled before averaging. 'Random baseline' maps the chance score to 0 and a perfect score to 100; 'min-max' and 'percentile' rescale relative to the evaluated models; 'z-score' shows standard deviations from the mean. 'None' keeps raw metric values.",
+  },
+  {
+    anchor: "#metric-select",
+    title: "Metric",
+    body: "Switch between the evaluation metrics (or subtasks) reported for the selected benchmark.",
+  },
+  {
+    anchor: ".ci-btn",
+    title: "Error bands",
+    body: "Show or hide 95% confidence interval bands around each training curve.",
   },
   {
     anchor: "#formulation-select",
@@ -207,10 +224,18 @@ export function attachControlTooltips(overrides = {}) {
     const cfg = overrides[base.anchor] ? { ...base, ...overrides[base.anchor] } : base;
     const el = document.querySelector(cfg.anchor);
     if (!el) continue;
-    const target = el.classList.contains("control-group")
+    const group = el.classList.contains("control-group")
       ? el
       : el.closest(".control-group") || el;
-    attachTooltip(target, () => ({ title: cfg.title, body: cfg.body }));
+    const label = group.querySelector(":scope > label");
+    const target = label
+      ? (label.querySelector(":scope > span") || label)
+      : group;
+    attachTooltip(target, () => {
+      // Never pop a control tooltip over an open custom dropdown list.
+      if (document.querySelector('.ui-select[aria-expanded="true"]')) return null;
+      return { title: cfg.title, body: cfg.body };
+    });
   }
 }
 
@@ -449,7 +474,9 @@ export function populateMetricSelector(benchmarks) {
   if (state.currentMetric && metrics.has(state.currentMetric)) {
     select.value = state.currentMetric;
   } else {
-    state.currentMetric = metrics.has(defaultMetric) ? defaultMetric : mainMetric;
+    state.currentMetric = metrics.has(defaultMetric)
+      ? defaultMetric
+      : (metrics.has(mainMetric) ? mainMetric : (orderedBase[0] || mainMetric));
     select.value = state.currentMetric;
   }
   control.style.display = "";

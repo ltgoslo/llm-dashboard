@@ -2,21 +2,24 @@
 // on Scandinavian data mixtures, evaluated on NorEval 1.2.
 //
 // Same page as the Prelude dashboard (docs/prelude/app.js) minus the signal
-// measures: the main line is the last Prelude checkpoints before the anneal
-// and each anneal run is drawn as a side run forking off it (or on its own,
-// for the baseline anneal), with reference models as horizontal lines, like the
-// NorOLMo ablations. Run names and colors come from data.json
-// (`run_display_names`, `run_colors`, set in build_data.py). The Prelude
-// line and the Scandinavian anneals exist once per WSM (warmup-stable-
-// merge) window; the "WSM window" selector picks which window's models
-// are shown (`windows`, `run_windows`, `window_main_runs` in data.json).
+// measures and its main line: the merged Prelude checkpoints before the
+// anneal are not drawn, each run is drawn from its own first checkpoint,
+// with reference models as horizontal lines, like the NorOLMo ablations.
+// Prelude's own 2T-token anneal is drawn as "Prelude 9B", Prelude Long
+// (its long-context extension, which the 10T-token anneal starts from) as
+// a star of its own; the x-axis squeezes the stretch only Prelude's anneal
+// covers. Run names, colors and order come from data.json
+// (`run_display_names`, `run_colors`, `run_order`, set in build_data.py).
+// The Scandinavian anneals exist once per WSM (warmup-stable-merge)
+// window; the "WSM window" selector picks which window's models are shown
+// (`windows`, `run_windows` in data.json).
 
 import { state } from "../shared/state.js";
 import { isAggregateSelection } from "../shared/core.js";
 import { makePlotlyConfig } from "../shared/chart.js";
 import {
   buildTaskCheckboxes, bindModuleActionStopPropagation, attachControlTooltips, markAppReady,
-  populateFormulationOptions, updateVariantControlVisibility, applyTaskTypeMask,
+  populateFormulationOptions, updateVariantControlVisibility,
   VARIANT_CONTROL_TOOLTIPS,
 } from "../shared/ui.js";
 import { renderProgressChart, updateProgressTitle } from "../shared/progress.js";
@@ -33,7 +36,9 @@ let allShots = ["5"];
 
 const DEFAULT_SELECTION = "__all_macro__";
 // Defaults of this instance's selectors (the URL only records departures).
-const DEFAULTS = { classificationMetric: "likelihood_correct", promptAgg: "max", formulation: "max", accNorm: "max", normalization: "baseline" };
+// This instance has no task-type selector: the aggregates always cover
+// both the generative and the classification tasks.
+const DEFAULTS = { classificationMetric: "acc", promptAgg: "max", formulation: "max", accNorm: "norm", normalization: "baseline" };
 // The x-axis is measured from the iteration at which the anneals branch
 // off the Prelude main line (`anneal_start_step` in data.json, 953,312 —
 // between the last Prelude checkpoint and the first anneal checkpoint):
@@ -43,7 +48,8 @@ let originStep = 0;
 // init() to the data's default. Runs without a window (the baseline
 // anneal) and the reference models show under every window.
 let currentWindow = null;
-const MAIN_COLOR = "#6b7280";                                          // grey
+// connectFrom value of the runs that start from the branch point.
+const ORIGIN_KEY = "origin";
 const RUN_COLORS = ["#dc2626", "#2563eb", "#f97316", "#9333ea", "#0d9488"];  // fallback when data.json names no color
 const REFERENCE_COLOR = "#111827";                                     // fallback for reference models
 
@@ -51,7 +57,6 @@ const plotlyConfig = makePlotlyConfig("norprelude-chart", () => ({
   shot: state.currentShot + "-shot",
   wsm_window: currentWindow,
   task_selection: state.currentTaskSelection,
-  task_type: state.taskTypeFilter,
   classification_metric: state.classificationMetric,
   decoding: state.currentDecoding,
   prompts: state.currentPromptAgg,
@@ -72,46 +77,51 @@ function sortedSteps(data) {
   return Object.keys(data || {}).map(Number).sort((a, b) => a - b);
 }
 
-/** The main line first, then each run (checkpoint dirs named
- *  `<run>_i<N>`), then the reference models. A run forking off the main
- *  line is prepended with the last main-line checkpoint at or before its
- *  first iteration (the last Prelude checkpoint before the anneal started),
- *  so the fork is drawn as a connected line rather than a gap; a run listed
- *  in `standalone_runs` (the baseline anneal) is drawn on its own. A
- *  reference model, evaluated once, becomes a trajectory flagged
- *  `reference` with a single pseudo-checkpoint, which progress.js draws as
- *  a horizontal line across the chart. */
+/** Each run (checkpoint dirs named `<run>_i<N>`) in data.json's
+ *  `run_order` (Prelude's own first, then the anneals), each from its own
+ *  first checkpoint, then the reference models. The merged Prelude
+ *  checkpoints before the anneal (data.json `progress`, and per WSM window
+ *  the run in `window_main_runs`) are not drawn (owner, 2026-12-09), and
+ *  so the anneals do not fork off them. A run of a single checkpoint
+ *  (Prelude Long) is a model rather than a trajectory: a star, without a
+ *  line, of its own in the legend. A run listed in `run_parents` is
+ *  joined to the run it starts from by a light-grey line (progress.js
+ *  pushConnectors), any other to the branch point at 0 tokens (an
+ *  invisible point, its score extrapolated from Prelude's anneal:
+ *  chartConfig.originPoint). A reference model, evaluated once,
+ *  becomes a trajectory flagged `reference` with a single
+ *  pseudo-checkpoint, which progress.js draws as a horizontal line across
+ *  the chart. */
 function getTrajectories() {
   const D = state.DATA;
   const runs = D.runs || {};
-  // The main line of the shown window: `progress` for the default window,
-  // else the run data.json names for it (falling back to `progress`).
-  const windowMain = currentWindow !== (D.default_window ?? null) ? D.window_main_runs?.[currentWindow] : undefined;
-  const progress = (windowMain && runs[windowMain]) || D.progress;
-  const mainSteps = sortedSteps(progress);
-  const trajectories = [{
-    name: D.main_display_name || "Prelude 9B", key: "main", color: MAIN_COLOR,
-    dataSource: progress, checkpoints: () => mainSteps, zorder: 1,
-  }];
   const runWindows = D.run_windows || {};
   const windowMains = new Set(Object.values(D.window_main_runs || {}));
   const shown = (run) => !windowMains.has(run)
     && (runWindows[run] == null || runWindows[run] === currentWindow);
-  const standalone = new Set(D.standalone_runs || []);
-  // Forking runs before standalone ones, alphabetically within each group.
-  const runOrder = (a, b) => (standalone.has(a) - standalone.has(b)) || a.localeCompare(b);
-  Object.keys(runs).filter(shown).sort(runOrder).forEach((run, i) => {
-    let data = runs[run];
-    const first = sortedSteps(data)[0];
-    if (first === undefined) return;
-    if (!standalone.has(run)) {
-      const fork = mainSteps.filter((s) => s <= first).pop();
-      if (fork !== undefined && !(fork in data)) data = { [fork]: progress[fork], ...data };
-    }
+  const context = new Set(D.context_runs || []);
+  const parents = D.run_parents || {};
+  const order = D.run_order || Object.keys(runs).sort();
+  const trajectories = [];
+  order.filter((run) => runs[run] && shown(run)).forEach((run, i) => {
+    const data = runs[run];
     const steps = sortedSteps(data);
+    if (!steps.length) return;
+    const name = D.run_display_names?.[run] || run;
     trajectories.push({
-      name: D.run_display_names?.[run] || run,
+      name,
       key: run,
+      // Runs of the same name (the two 88% anneals, from 8T and from 10T
+      // tokens) share one legend entry and are highlighted together.
+      legendGroup: "run:" + name,
+      // Prelude's own anneal does not set the x-axis scale: the stretch
+      // only it covers is squeezed (progress.js makeXScale).
+      context: context.has(run),
+      ...(steps.length === 1 && { markersOnly: true, emphasized: true }),
+      // Joined by a light-grey line to the run it starts from (Prelude's
+      // anneal → Prelude Long → the 10T anneal), else to the branch point
+      // (chartConfig.originPoint).
+      connectFrom: parents[run] ?? ORIGIN_KEY,
       color: D.run_colors?.[run] || RUN_COLORS[i % RUN_COLORS.length],
       dataSource: data,
       checkpoints: () => steps,
@@ -154,23 +164,33 @@ const chartConfig = {
   // the displayed shot on every render.
   yRangeFit: true,
   xRangeTight: true,
+  // The anneal from Prelude's final 10T-token checkpoint starts ~2T tokens
+  // after the other anneals' last checkpoints; only Prelude's own anneal
+  // covers that stretch, which is drawn 16× compressed (progress.js).
+  xSqueeze: 16,
+  // The runs start from the branch point (0 tokens): an invisible point
+  // there, its score extrapolated from the start of Prelude's own anneal,
+  // joined to each run's first point by a light-grey line.
+  originPoint: { key: ORIGIN_KEY, x: 0, from: "prelude-base_stage2" },
+  // No zooming or panning (owner, 2026-12-09): the squeezed axis's ticks
+  // are placed for the whole range.
+  lockAxes: true,
   plotlyConfig,
   hoverXFormat: (xTokens, traceName) => {
     const iteration = originStep + Math.round(xTokens / tokensPerStep);
     return `${traceName} — ${formatTokens(xTokens)} tokens (iteration ${iteration.toLocaleString()})`;
   },
   titlePrefix: "NorPrelude",
-  // The runs rise from bottom-left to top-right while the baseline anneal
-  // and the reference line occupy the lower right, so the legend goes
-  // top-left (as on multisynt).
-  legendPosition: "top-left",
-  // z-score / min-max reference the checkpoints of the main line and the
-  // side runs together, so a run forked off the main line stays comparable.
+  // The legend goes to the corner where it covers the least of the plot
+  // (bottom-right when that is as good; owner, 2026-12-09).
+  legendPosition: "auto",
+  // z-score / min-max reference the checkpoints of all runs together, so
+  // the runs stay comparable.
   normAcrossTrajectories: true,
 };
 
 // ─────────────────────────────────────────────────────────────
-// Variant controls (task type / classification metric / formulation / loglikelihood
+// Variant controls (classification metric / formulation / loglikelihood
 // normalization), error bands, shots
 // ─────────────────────────────────────────────────────────────
 
@@ -224,7 +244,6 @@ function bindVariantControls() {
       render();
     });
   };
-  bind("task-type-select", (v) => state.taskTypeFilter = v);
   bind("classification-metric-select", (v) => state.classificationMetric = v);
   bind("decoding-select", (v) => state.currentDecoding = v);
   bind("formulation-select", (v) => state.currentFormulation = v);
@@ -250,7 +269,6 @@ function syncVariantControlsFromState() {
     return select.value;
   };
   syncWindowButtons();
-  state.taskTypeFilter = setSelect("task-type-select", state.taskTypeFilter, "all");
   state.classificationMetric = setSelect("classification-metric-select", state.classificationMetric, DEFAULTS.classificationMetric);
   state.currentDecoding = setSelect("decoding-select", state.currentDecoding, "sampling");
   state.currentPromptAgg = setSelect("prompt-agg-select", state.currentPromptAgg, DEFAULTS.promptAgg);
@@ -266,12 +284,12 @@ function syncVariantControlsFromState() {
 // ─────────────────────────────────────────────────────────────
 
 function render() {
-  updateProgressTitle(chartConfig);
   renderProgressChart(chartConfig);
+  updateProgressTitle(chartConfig);
   // After the chart: the single-task metric selector is populated during
-  // the render, and the loglikelihood-normalization control follows it.
+  // the render, and the title/description and loglikelihood-normalization
+  // control follow it.
   updateVariantControlVisibility();
-  applyTaskTypeMask();
   urlState.save();
 }
 
@@ -293,21 +311,16 @@ function setupUrlState() {
     {
       key: "task",
       get: () => state.currentTaskSelection,
-      // Unknown values fall back to the default aggregate view instead of
-      // an empty chart; the former "aggregate by evaluation type" entries
-      // became the task-type selector.
+      // Unknown values (also the former "aggregate by evaluation type"
+      // entries, `__eval__…`) fall back to the default aggregate view
+      // instead of an empty chart.
       set: (v) => {
-        if (v.startsWith("__eval__")) {
-          state.taskTypeFilter = v.slice(8);
-          state.currentTaskSelection = DEFAULT_SELECTION;
-          return;
-        }
-        state.currentTaskSelection = (v === "__custom__" || v === "__custom_macro__"
-          || getBenchmarksForSelection(v).length > 0) ? v : DEFAULT_SELECTION;
+        const known = v === "__custom__" || v === "__custom_macro__"
+          || (!v.startsWith("__eval__") && getBenchmarksForSelection(v).length > 0);
+        state.currentTaskSelection = known ? v : DEFAULT_SELECTION;
       },
       default: DEFAULT_SELECTION,
     },
-    { key: "ttype", get: () => state.taskTypeFilter, set: (v) => state.taskTypeFilter = v, default: "all" },
     { key: "mmode", get: () => "", set: (v) => { if (LEGACY_METRIC_MODE[v]) state.classificationMetric = LEGACY_METRIC_MODE[v]; }, default: "" },
     { key: "cmetric", get: () => state.classificationMetric, set: (v) => state.classificationMetric = v, default: DEFAULTS.classificationMetric },
     { key: "dec", get: () => state.currentDecoding, set: (v) => state.currentDecoding = v, default: "sampling" },
@@ -330,11 +343,14 @@ function setupUrlState() {
     {
       key: "tasks",
       get: () => {
+        if (state.checkedTasks.size === 0) return "none";
         const auto = new Set(getBenchmarksForSelection(state.currentTaskSelection));
         return setsEqual(state.checkedTasks, auto) ? "" : [...state.checkedTasks].sort().join(",");
       },
       set: (v) => {
-        state.checkedTasks = v ? new Set(v.split(",").filter((t) => t in state.metricsSetup)) : new Set();
+        state.checkedTasks = (v && v !== "none")
+          ? new Set(v.split(",").filter((t) => Object.hasOwn(state.metricsSetup, t)))
+          : new Set();
       },
       default: "",
     },
@@ -385,10 +401,9 @@ async function init() {
     bindModuleActionStopPropagation();
     attachControlTooltips(VARIANT_CONTROL_TOOLTIPS);
 
-    // The `norm` URL field has a dynamic default ("baseline" for aggregate
-    // selections, "none" otherwise) that is only applied on save; apply it
-    // here when `norm` is absent so individual-task URLs don't inherit the
-    // static state.js default.
+    // Apply the page's default normalization ("baseline" for both aggregate
+    // and single-task views, via setSingleTaskNormalization above) when the
+    // URL does not specify `norm`.
     if (!urlState.has("norm")) autoSetNormalization();
 
     syncVariantControlsFromState();
@@ -402,7 +417,12 @@ async function init() {
   } catch (err) {
     console.error("init failed:", err);
     const el = document.getElementById("chart");
-    if (el) el.innerHTML = "<pre style='color:red;padding:1rem;'>" + err.stack + "</pre>";
+    if (el) {
+      const pre = document.createElement("pre");
+      pre.style.cssText = "color:red;padding:1rem;white-space:pre-wrap;";
+      pre.textContent = err?.stack || String(err);
+      el.replaceChildren(pre);
+    }
     markAppReady();
   }
 }

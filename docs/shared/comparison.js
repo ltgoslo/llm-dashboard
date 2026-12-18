@@ -10,7 +10,7 @@
 import { state } from "./state.js";
 import {
   MODEL_COLORS,
-  getScore, getCombinedCI, scaleCIDistances, applyNorm,
+  resolvePoint, getScore, getCombinedCI, scaleCIDistances, applyNorm,
   getBaseMetric, aggregateScores, isAggregateSelection, isMacroSelection,
   getEffectiveMetric, formatTitleWithShot, capitalize, taskTitleDescription,
   wantCI, normNeedsAllValues, scoreDecimals, taskBaseMetric, scoreScaleText, getMetricYLabel, isRawScaleMetric,
@@ -19,7 +19,8 @@ import {
 import {
   makePlotlyConfig, getPlotlyLayout, plotChart,
   computeTickAngle, computeAnnotationFontSize, computeYRange,
-  makeYAxis, makeErrorY, Y_TICK_FONT, hexToRgb, holdBarAnimation, refreshBarHover,
+  makeYAxis, makeErrorY, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft,
+  hexToRgb, holdBarAnimation, refreshBarHover,
 } from "./chart.js";
 import {
   showTooltip, hideTooltip, populateMetricSelector, hideMetricSelector,
@@ -34,7 +35,7 @@ import {
   PHONE_SCREEN, initModuleToggles, initChartJump, buildTaskPicker, syncTaskPicker, attachInfoCard,
   setGroupCheckbox, shortUrl,
 } from "./pickers.js";
-import { setBarPan, buttonFitsBeside, revealBar, refreshBarPan } from "./bar-pan.js";
+import { setBarPan, revealBar, refreshBarPan } from "./bar-pan.js";
 import { UrlState } from "./url-state.js";
 import { createModelDetail, DETAIL_DRAWER, detailMotion } from "./model-detail.js";
 import { createTaskDetail } from "./task-detail.js";
@@ -116,32 +117,6 @@ function buildOrgImages(modelNames, xPositions, values = [], yRange = [0, 1]) {
       layer: "above",
     };
   });
-}
-
-/** Plotly layout.images entries for scatter mode: one logo per model placed
- *  at its (size, score) point. xref:"x" on a log axis expects coordinates
- *  in log10 space (not raw data), so we convert here. yref:"paper" with
- *  score converted to a paper fraction keeps logos a consistent visual size
- *  regardless of how tight the y-range is. */
-function buildScatterOrgImages(modelDirs, xs, paperYs) {
-  return modelDirs.map((modelDir, i) => {
-    const org = state.DATA.model_organizations?.[modelDir];
-    const filename = org && ORG_LOGO[org];
-    if (!filename) return null;
-    const scale = (org && ORG_LOGO_SCALE[org]) || 1;
-    return {
-      source: `../shared/logos/${filename}`,
-      xref: "x", yref: "paper",
-      x: Math.log10(xs[i]), y: paperYs[i],
-      // Sized to fit inside the 32px scatter markers. sizex is in log10
-      // units (≈ 0.045 ≈ 2% of plot width on the 1–150B range); sizey is
-      // a paper-height fraction.
-      sizex: 0.045 * scale, sizey: 0.045 * scale,
-      xanchor: "center", yanchor: "middle",
-      sizing: "contain",
-      layer: "above",
-    };
-  }).filter(Boolean);
 }
 
 // Scatter glyphs: disk diameter in px (what the former fixed 1B–1T axis drew
@@ -378,6 +353,11 @@ export async function initComparison(config) {
     renderChart();
     markAppReady();
     prefetchDefaultModels();
+    // Warm details/best.json on idle so the first drawer open has every model's
+    // scores immediately instead of rebuilding once the file arrives.
+    const warmDetails = () => loadBestScores();
+    if ("requestIdleCallback" in window) requestIdleCallback(warmDetails, { timeout: 1500 });
+    else setTimeout(warmDetails, 400);
     // Opening a share link in a tab that already shows this dashboard only
     // changes the hash (no reload) — apply it. Our own URL updates use
     // history.replaceState, which fires no hashchange.
@@ -386,7 +366,12 @@ export async function initComparison(config) {
   } catch (err) {
     console.error("init failed:", err);
     const el = document.getElementById("chart");
-    if (el) el.innerHTML = "<pre style='color:red;padding:1rem;'>" + err.stack + "</pre>";
+    if (el) {
+      const pre = document.createElement("pre");
+      pre.style.cssText = "color:red;padding:1rem;white-space:pre-wrap;";
+      pre.textContent = err?.stack || String(err);
+      el.replaceChildren(pre);
+    }
     markAppReady();
   }
 }
@@ -509,8 +494,6 @@ function buildTaskAliasMaps() {
   taskAlias._toSel["custom"] = "__custom__";
   taskAlias._toAlias["__custom_macro__"] = "custom-macro";
   taskAlias._toSel["custom-macro"] = "__custom_macro__";
-  taskAlias._toAlias["__filtered__"] = "filtered";
-  taskAlias._toSel["filtered"] = "__filtered__";
 
   const cats = new Set(), evals = new Set();
   for (const info of Object.values(state.metricsSetup)) {
@@ -682,7 +665,7 @@ function setupUrlState() {
       default: "",
     },
     {
-      // The model whose details are open (renderChart drops one not in the chart).
+      // The model whose details are open.
       key: "model",
       get: () => (detailModel ? modelAlias._toAlias[detailModel] || detailModel : ""),
       set: (v) => {
@@ -808,6 +791,14 @@ function updateRangeSliderUI() {
   const pctMax = valueToPercent(currentSizeMax);
   thumbMin.style.left = pctMin + "%";
   thumbMax.style.left = pctMax + "%";
+  thumbMin.setAttribute("aria-valuemin", String(CFG.sizeRangeMin));
+  thumbMin.setAttribute("aria-valuemax", String(currentSizeMax));
+  thumbMin.setAttribute("aria-valuenow", String(currentSizeMin));
+  thumbMin.setAttribute("aria-valuetext", currentSizeMin + "B");
+  thumbMax.setAttribute("aria-valuemin", String(currentSizeMin));
+  thumbMax.setAttribute("aria-valuemax", String(CFG.sizeRangeMax));
+  thumbMax.setAttribute("aria-valuenow", String(currentSizeMax));
+  thumbMax.setAttribute("aria-valuetext", currentSizeMax + "B");
   fill.style.left = pctMin + "%";
   fill.style.right = (100 - pctMax) + "%";
   // Labels are absolutely positioned inside the slider, centred on each
@@ -823,6 +814,10 @@ function initRangeSlider() {
   if (!slider) return;
   const thumbMin = document.getElementById("thumb-min");
   const thumbMax = document.getElementById("thumb-max");
+  thumbMin.setAttribute("role", "slider");
+  thumbMin.setAttribute("aria-label", "Minimum model size");
+  thumbMax.setAttribute("role", "slider");
+  thumbMax.setAttribute("aria-label", "Maximum model size");
 
   updateRangeSliderUI();
 
@@ -854,6 +849,7 @@ function initRangeSlider() {
     urlState.save();
   }
   function onStart(thumb, e) {
+    if (!sizeFilterOn) return;
     e.preventDefault();
     activeThumb = thumb;
     thumb.classList.add("active");
@@ -862,12 +858,37 @@ function initRangeSlider() {
     document.addEventListener("touchmove", onMove, { passive: false });
     document.addEventListener("touchend", onEnd);
   }
+  function onThumbKeydown(thumb, e) {
+    if (!sizeFilterOn) return;
+    const isMin = thumb === thumbMin;
+    const cur = isMin ? currentSizeMin : currentSizeMax;
+    const lo = isMin ? CFG.sizeRangeMin : currentSizeMin;
+    const hi = isMin ? currentSizeMax : CFG.sizeRangeMax;
+    const bigStep = Math.max(5, Math.round(cur * 0.25));
+    let next = null;
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = cur - (e.shiftKey ? bigStep : 1);
+    else if (e.key === "ArrowRight" || e.key === "ArrowUp") next = cur + (e.shiftKey ? bigStep : 1);
+    else if (e.key === "PageDown") next = cur - bigStep;
+    else if (e.key === "PageUp") next = cur + bigStep;
+    else if (e.key === "Home") next = lo;
+    else if (e.key === "End") next = hi;
+    else return;
+    e.preventDefault();
+    next = Math.max(lo, Math.min(hi, next));
+    if (next === cur) return;
+    if (isMin) currentSizeMin = next;
+    else currentSizeMax = next;
+    updateRangeSliderUI();
+    renderChart();
+  }
   thumbMin.addEventListener("mousedown", (e) => onStart(thumbMin, e));
   thumbMin.addEventListener("touchstart", (e) => onStart(thumbMin, e), { passive: false });
+  thumbMin.addEventListener("keydown", (e) => onThumbKeydown(thumbMin, e));
   thumbMax.addEventListener("mousedown", (e) => onStart(thumbMax, e));
   thumbMax.addEventListener("touchstart", (e) => onStart(thumbMax, e), { passive: false });
+  thumbMax.addEventListener("keydown", (e) => onThumbKeydown(thumbMax, e));
   slider.addEventListener("mousedown", (e) => {
-    if (e.target === thumbMin || e.target === thumbMax) return;
+    if (!sizeFilterOn || e.target === thumbMin || e.target === thumbMax) return;
     const pct = getPercentFromEvent(e);
     const val = percentToValue(pct);
     // Move the thumb nearest on the (logarithmic) track, not the one nearest
@@ -893,14 +914,21 @@ function getModelLabel(modelDir) {
   return state.DATA.model_display_names?.[modelDir] || modelDir;
 }
 
+let fallbackColorCache = { data: null, map: new Map() };
 function getModelColor(modelDir) {
   const explicit = state.DATA.model_colors?.[modelDir];
   if (explicit) return explicit;
-  const assigned = new Set(Object.values(state.DATA.model_colors || {}));
-  const available = MODEL_COLORS.filter((c) => !assigned.has(c));
-  const unassigned = allModelIds().filter((m) => !state.DATA.model_colors?.[m]);
-  const idx = unassigned.indexOf(modelDir);
-  return available[idx % available.length] || MODEL_COLORS[idx % MODEL_COLORS.length];
+  if (fallbackColorCache.data !== state.DATA) {
+    const map = new Map();
+    const assigned = new Set(Object.values(state.DATA.model_colors || {}));
+    const available = MODEL_COLORS.filter((c) => !assigned.has(c));
+    const unassigned = allModelIds().filter((m) => !state.DATA.model_colors?.[m]);
+    unassigned.forEach((m, idx) => {
+      map.set(m, available[idx % available.length] || MODEL_COLORS[idx % MODEL_COLORS.length]);
+    });
+    fallbackColorCache = { data: state.DATA, map };
+  }
+  return fallbackColorCache.map.get(modelDir) || MODEL_COLORS[0];
 }
 
 function getModelOpenLabel(modelDir) {
@@ -946,30 +974,48 @@ function normCI(ci, bench, metric, allRaw) {
 /** Normalized display score + scaled CI for one model on one benchmark, or
  *  null when the model has no score. CI is null when CIs are off. */
 function modelScoreCI(m, bench, metric, allRaw) {
-  const raw = getScore(state.DATA.models, m, bench, state.currentShot, metric);
-  if (raw == null) return null;
-  const score = normScore(raw, bench, allRaw, metric);
-  const ci = wantCI()
-    ? normCI(getCombinedCI(state.DATA.models, m, bench, state.currentShot, metric), bench, metric, allRaw)
+  const pt = resolvePoint(state.DATA.models[m]?.[bench]?.[state.currentShot], bench, metric);
+  if (!pt || pt.value == null) return null;
+  const score = normScore(pt.value, bench, allRaw, metric);
+  const ci = wantCI() && state.currentPromptAgg !== "stdev" && pt.loDist != null && pt.hiDist != null
+    ? normCI({ loDist: pt.loDist, hiDist: pt.hiDist }, bench, metric, allRaw)
     : null;
   return { score, ci };
 }
 
 /** Aggregate {score, count, ci} for one model across state.checkedTasks,
- *  under the current macro/micro mode and normalization. */
-function aggregateModelResult(m, modelNames) {
+ *  under the current macro/micro mode and normalization. Pass precomputed
+ *  `allRawByBench` (Map) to avoid O(M² × T) recomputation across models. */
+function aggregateModelResult(m, modelNames, allRawByBench = null) {
   const needAll = normNeedsAllValues();
-  const useCI = wantCI();
+  const useCI = wantCI() && state.currentPromptAgg !== "stdev";
+  const modelData = state.DATA.models[m];
+  const shot = state.currentShot;
   return aggregateScores(state.checkedTasks, (bench) => {
-    const raw = getScore(state.DATA.models, m, bench, state.currentShot);
-    if (raw === undefined) return undefined;
-    const allRaw = needAll ? allRawScores(modelNames, bench) : null;
-    const score = normScore(raw, bench, allRaw);
-    const ci = useCI
-      ? normCI(getCombinedCI(state.DATA.models, m, bench, state.currentShot), bench, undefined, allRaw)
+    const pt = resolvePoint(modelData?.[bench]?.[shot], bench);
+    if (!pt || pt.value === undefined) return undefined;
+    const allRaw = needAll
+      ? (allRawByBench ? allRawByBench.get(bench) : allRawScores(modelNames, bench))
+      : null;
+    const score = normScore(pt.value, bench, allRaw);
+    const ci = useCI && pt.loDist != null && pt.hiDist != null
+      ? normCI({ loDist: pt.loDist, hiDist: pt.hiDist }, bench, undefined, allRaw)
       : undefined;
     return { score, ci };
   }, isMacroSelection());
+}
+
+/** Compute aggregateModelResult for every model in `modelNames` in O(M × T)
+ *  by precomputing per-benchmark raw reference sets once. */
+function aggregateModelResults(modelNames) {
+  let allRawByBench = null;
+  if (normNeedsAllValues()) {
+    allRawByBench = new Map();
+    for (const bench of state.checkedTasks) {
+      allRawByBench.set(bench, allRawScores(modelNames, bench));
+    }
+  }
+  return modelNames.map((m) => aggregateModelResult(m, modelNames, allRawByBench));
 }
 
 function isModelInSizeRange(modelDir) {
@@ -1114,6 +1160,7 @@ function orgBadge(org, color) {
 function buildModelPicker() {
   const root = document.getElementById("model-picker");
   if (!root) return;
+  lastModelPickerSig = "";
   root.replaceChildren();
   const bySize = (a, b) => modelSize(a) - modelSize(b) || getModelLabel(a).localeCompare(getModelLabel(b));
 
@@ -1210,11 +1257,21 @@ function buildModelPicker() {
   });
 }
 
+let lastModelPickerSig = "";
+
 /** Show the selection, the filters and the search in the model picker and
  *  its section header. */
 function syncModelPicker() {
   const root = document.getElementById("model-picker");
   if (!root) return;
+  const sig = [
+    sizeFilterOn ? 1 : 0, currentSizeMin, currentSizeMax,
+    fullyOpenOnly ? 1 : 0, showAllModels ? 1 : 0,
+    modelSearchWords.join("\0"),
+    [...checkedModels].sort().join(","),
+  ].join("|");
+  if (sig === lastModelPickerSig) return;
+  lastModelPickerSig = sig;
   const searching = modelSearchWords.length > 0;
   let outside = 0;
   for (const chip of root.querySelectorAll(".model-chip")) {
@@ -1383,8 +1440,8 @@ function onChartHover(data) {
   // up by hiDist (not always symmetric).
   const ci = obj?.ci;
   let interval = "";
-  if (ci && ci.loDist != null && ci.hiDist != null) {
-    const lo = Number(value) - ci.loDist, hi = Number(value) + ci.hiDist;
+  if (ci && (ci.loDist > 0 || ci.hiDist > 0)) {
+    const lo = Number(value) - (ci.loDist ?? 0), hi = Number(value) + (ci.hiDist ?? 0);
     interval = ` (95% CI ${lo.toFixed(fmt)}${lo < 0 ? " to " : "–"}${hi.toFixed(fmt)})`;
   }
   const score = (isAggregateSelection(state.currentTaskSelection) ? "Average: " : "Score: ")
@@ -1559,16 +1616,19 @@ function barOrder() {
  *  can be clicked. */
 function bindModelDetailClicks(chartEl) {
   if (!chartEl) return;
-  chartEl.on("plotly_click", (data) => {
-    if (touchEcho(data.event) || drawnBarHits(chartEl)) return;   // (a mouse on columns: below)
-    const pt = data.points?.[0];
-    // (Columns only: a row's length is its score.)
-    if (pt?.data?.type === "bar" && pt.data.orientation !== "h") chartEl._barPop?.(pt.pointNumber);
-    openFromChart(pt?.customdata?.modelDir);
-  });
   const drag = () => chartEl.querySelector(".nsewdrag");
-  chartEl.on("plotly_hover", () => { if (FINE_POINTER.matches && !drawnBarHits(chartEl)) drag()?.classList.add("bar-clickable"); });
-  chartEl.on("plotly_unhover", () => { if (!drawnBarHits(chartEl)) drag()?.classList.remove("bar-clickable"); });
+  if (!chartEl._detailPlotlyBound && typeof chartEl.on === "function") {
+    chartEl._detailPlotlyBound = true;
+    chartEl.on("plotly_click", (data) => {
+      if (touchEcho(data.event) || drawnBarHits(chartEl)) return;   // (a mouse on columns: below)
+      const pt = data.points?.[0];
+      // (Columns only: a row's length is its score.)
+      if (pt?.data?.type === "bar" && pt.data.orientation !== "h") chartEl._barPop?.(pt.pointNumber);
+      openFromChart(pt?.customdata?.modelDir);
+    });
+    chartEl.on("plotly_hover", () => { if (FINE_POINTER.matches && !drawnBarHits(chartEl)) drag()?.classList.add("bar-clickable"); });
+    chartEl.on("plotly_unhover", () => { if (!drawnBarHits(chartEl)) drag()?.classList.remove("bar-clickable"); });
+  }
   // A mouse on columns: the bar drawn under the pointer is hovered (the
   // tooltip, the pointer cursor) …
   chartEl._onBarUnder = (col, ev) => {
@@ -1589,6 +1649,7 @@ function bindModelDetailClicks(chartEl) {
   chartEl._drawnClicks = true;
   let press = null;
   chartEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest?.(".modebar")) { press = null; return; }
     press = e.pointerType === "mouse" && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
   }, true);
   // (On the document: the release lands on Plotly's cover over the page.)
@@ -1656,17 +1717,19 @@ async function openDrawer() {
   const move = drawerMove = {};
   const cl = document.body.classList;
   const shift = placeDrawer();
-  cl.add("detail-layout");
+  // Defer below-the-fold `.band-tint` reflow until after the slide when the
+  // controls bar doesn't need to wrap to clear the drawer.
+  const needsControlsWrap = bodyPx("--controls-inset") > 0;
+  if (needsControlsWrap) cl.add("detail-layout");
   detailView.show(modelDetailData(detailModel), { offWindow: true });
   loadDetailScores();
   const band = moveBand(detailModel, { wait: true });
-  await nextFrame();
-  await nextFrame();   // (laid out and painted, nothing moved yet)
+  await nextFrame();   // (laid out and canvases painted off-window before motion starts)
   if (move !== drawerMove) return;
   const motion = [detailView.slide(true), ...shiftPage(0, -shift), band?.()].filter(Boolean);
   await Promise.all(motion.map((a) => a.finished.catch(() => {})));
   if (move !== drawerMove) return;
-  cl.add("detail-open", "detail-cover");   // (the page's shift held by style.css now)
+  cl.add("detail-layout", "detail-open", "detail-cover");   // (the page's shift held by style.css now)
   for (const a of motion) a.cancel();
   drawerMove = null;
   const chart = document.getElementById("chart");
@@ -1718,8 +1781,15 @@ async function closeDrawer(was) {
  *  `to` px: the Animations, held at `to` when done. */
 function shiftPage(from, to) {
   if (Math.abs(from - to) < 0.5) return [];
-  const frames = [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }];
-  const motion = [...document.querySelectorAll(".band-inner")].map((e) => e.animate(frames, detailMotion({ fill: "forwards" })));
+  const frames = [{ transform: `translate3d(${from}px, 0, 0)` }, { transform: `translate3d(${to}px, 0, 0)` }];
+  const inners = [...document.querySelectorAll(".band-inner")];
+  const motion = inners.map((e) => {
+    e.style.willChange = "transform";
+    const anim = e.animate(frames, detailMotion({ fill: "forwards" }));
+    const clear = () => { e.style.willChange = ""; };
+    anim.finished.then(clear, clear);
+    return anim;
+  });
   const flag = document.querySelector(".flag-line");
   if (flag) motion.push(flag.animate(frames, detailMotion({ fill: "forwards", pseudoElement: "::before" })));
   return motion;
@@ -1883,7 +1953,7 @@ function replayPointer() {
 /** The band's colour for model `m`, [r, g, b, alpha]. */
 function bandColor(m, alpha) {
   const c = getModelColor(m);
-  return [...(/^#[0-9a-f]{6}$/i.test(c) ? hexToRgb(c) : [99, 102, 241]), alpha];
+  return [...(/^#[0-9a-f]{6}$/i.test(c) ? hexToRgb(c) : [27, 36, 48]), alpha];
 }
 const rgbaText = ([r, g, b, a]) => `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${+a.toFixed(3)})`;
 const rgbText = ([r, g, b]) => `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
@@ -1937,9 +2007,12 @@ function setBand(gd, horizontal, order) {
   const shapes = (gd.layout.shapes || []).filter((sh) => sh.name !== SELECTED_MARK);
   const i = bandModel ? order.indexOf(bandModel) : -1;
   if (i >= 0) shapes.push(bandShape(i, bandColor(bandModel, BAND_ALPHA), horizontal));
-  Plotly.relayout(gd, {
+  // Bar geometry doesn't move when toggling the highlight band or bolding a
+  // tick label — skip redundant 40-bar rect capture and pan-shadow relayout.
+  gd._skipBarRecapture = true;
+  Promise.resolve(Plotly.relayout(gd, {
     shapes, [horizontal ? "yaxis.ticktext" : "xaxis.ticktext"]: boldLabels(gd._barLabels, detailModel ? order.indexOf(detailModel) : -1),
-  });
+  })).finally(() => { gd._skipBarRecapture = false; });
 }
 
 /** The band to model `to`'s bar on the bar chart as drawn (null: away),
@@ -2083,6 +2156,10 @@ function loadDetailScores() {
   loadBestScores().then(() => { if (detailModel) refreshModelDetail(); });
 }
 
+// Shared per-(shot, models, source) score matrix across all models so switching
+// between models in the drawer reuses the 35×N background dots & domain in O(T).
+let detailBaseCache = null;
+
 /** The details' content for model `m`, whatever the chart shows: with the
  *  best prompt and random-baseline rescaling, over all tasks — its card
  *  (facts: lines of items); its category average at each shot; and its
@@ -2103,41 +2180,54 @@ function modelDetailData(m) {
     DATA: { ...state.DATA, models: source },
   };
   const data = withState(fixed, () => {
-    const idx = models.indexOf(m);
     const fmt = scoreDecimals();
     const ok = (v) => v != null && !Number.isNaN(v);
     const text = (v) => (ok(v) ? v.toFixed(fmt) : "–");
-    const mine = (vals) => ({ value: ok(vals[idx]) ? vals[idx] : null, text: text(vals[idx]) });
+    let base = detailBaseCache?.signature === signature ? detailBaseCache : null;
+    if (!base) {
+      const headline = CFG.detailAverage ? { label: capitalize(getChartTitleText().replace(` (${shot}-shot)`, "")) } : null;
+      const byCat = new Map();
+      let lo = Infinity, hi = -Infinity;
+      for (const b of tasks) {
+        const all = models.map((mm) => {
+          const raw = getScore(state.DATA.models, mm, b, shot);
+          if (raw === undefined) return null;
+          const v = normScore(raw, b, null);
+          if (ok(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+          return v;
+        });
+        const info = state.metricsSetup[b];
+        const name = info.pretty_name || b;
+        const cat = info.category || "other";
+        if (!byCat.has(cat)) byCat.set(cat, []);
+        byCat.get(cat).push({ key: b, name, variant: taskVariant(b, name), all });
+      }
+      const baseGroups = [...byCat].sort(([a], [b]) => compareCategories(a, b)).map(([cat, rows]) => {
+        rows.sort((a, b) => a.name.localeCompare(b.name) || a.variant.localeCompare(b.variant));
+        return { key: "__cat__" + cat, name: capitalize(cat), rows };
+      });
+      if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
+      if (!(hi > lo)) { lo -= state.scoreTop / 100; hi += state.scoreTop / 100; }
+      const pad = (hi - lo) * 0.03;
+      const idxMap = new Map(models.map((id, i) => [id, i]));
+      base = detailBaseCache = { signature, headline, baseGroups, domain: [lo - pad, hi + pad], idxMap };
+    }
+    const idx = base.idxMap.get(m);
+    const mine = (vals) => {
+      const v = idx != null ? vals[idx] : null;
+      return { value: ok(v) ? v : null, text: text(v) };
+    };
     // The category average over all tasks at each shot count (the shot
     // shown in the details is one of them: the label says no shot).
-    const headline = CFG.detailAverage ? { label: capitalize(getChartTitleText().replace(` (${shot}-shot)`, "")) } : null;
     const shots = shotValues().map((s) => ({
       shot: s, current: s === shot, text: text(withState({ currentShot: s }, () => aggregateModelResult(m, models)?.score)),
     }));
-    const byCat = new Map();
-    for (const b of tasks) {
-      const all = models.map((mm) => {
-        const raw = getScore(state.DATA.models, mm, b, shot);
-        return raw === undefined ? null : normScore(raw, b, null);
-      });
-      const info = state.metricsSetup[b];
-      const name = info.pretty_name || b;
-      const cat = info.category || "other";
-      if (!byCat.has(cat)) byCat.set(cat, []);
-      byCat.get(cat).push({ key: b, name, variant: taskVariant(b, name), ...mine(all), all });
-    }
-    // The categories in CATEGORY_ORDER, each its tasks' heading.
-    const groups = [...byCat].sort(([a], [b]) => compareCategories(a, b)).map(([cat, rows]) => {
-      rows.sort((a, b) => a.name.localeCompare(b.name) || a.variant.localeCompare(b.variant));
-      return { key: "__cat__" + cat, name: capitalize(cat), rows };
-    });
-    // One scale for every row, from the lowest to the highest value shown.
-    const values = groups.flatMap((g) => g.rows.flatMap((r) => r.all)).filter(ok);
-    if (!values.length) values.push(0);
-    let lo = Math.min(...values), hi = Math.max(...values);
-    if (!(hi > lo)) { lo -= state.scoreTop / 100; hi += state.scoreTop / 100; }
-    const pad = (hi - lo) * 0.03;
-    return { headline, shots, groups, domain: [lo - pad, hi + pad] };
+    const groups = base.baseGroups.map((g) => ({
+      key: g.key,
+      name: g.name,
+      rows: g.rows.map((r) => ({ ...r, ...mine(r.all) })),
+    }));
+    return { headline: base.headline, shots, groups, domain: base.domain };
   });
   const info = state.DATA.model_info?.[m];
   const url = info?.huggingface_url;
@@ -2471,7 +2561,7 @@ function judgedTaskDetailData(m, task) {
       headline: {
         value: text(own ? norm(own[0]) : null),
         // (The 95% interval's half-width: the mean ± it.)
-        margin: own ? text(norm(Z95 * own[1])) : "",
+        margin: own ? text(normCI({ loDist: Z95 * own[1], hiDist: Z95 * own[1] }, task, undefined, null)?.hiDist) : "",
       },
       grades: mi >= 0 && file.points?.[mi] ? { counts: file.points[mi] } : null,
       note: file ? "" : "The task's examples and scores could not be loaded.",
@@ -2600,8 +2690,9 @@ function scatterXAxis(xs = []) {
     type: "log",
     range: [Math.log10(lo), Math.log10(hi)],
     automargin: false,
-    title: { text: "Model size (B parameters)", font: { size: 13, color: "#64748b" }, standoff: 12 },
-    showgrid: true, gridcolor: "#d8dce3",
+    tickfont: { ...X_TICK_FONT },
+    title: axisTitleSpec("Model size (B parameters)"),
+    showgrid: true, gridcolor: "#e2e8ef",
     tickvals,
     ticktext: tickvals.map(formatModelSize),
   };
@@ -2682,7 +2773,7 @@ const ROW_LABEL_WEIGHT = 500;
 const ROW_LABEL_GAP_PX = 8;     // between a name and its bar
 const ROW_VALUE_LABEL_PX = 40;  // room for a value label past a bar's end
 const ROW_GRID_COLOR = "#e9ecf0";   // the value axis's gridlines: lighter than a wide chart's,
-const ROW_ZERO_COLOR = "#a0a8b4";   // and its zero line (z-scores) less stark
+const ROW_ZERO_COLOR = "#d6dee7";   // and its zero line (z-scores) lighter than desktop's #cbd4df
 const ROW_NAMES_SHARE = 0.4;    // of the chart's width: a name wider than that wraps
 const ROW_BAND_RADIUS_PX = 6;   // the open model's band: its corners,
 const ROW_BAND_BLEED_PX = 8;    // and how far it reaches past the chart's sides
@@ -2770,14 +2861,19 @@ function wrapRowLabels(labels, maxPx) {
  *  height-only resizes of a mobile browser's address bar). On touch
  *  screens a tooltip has no mouse to leave from, so a tap closes it. */
 function bindNarrowScreenListeners() {
-  window.matchMedia(PHONE_SCREEN).addEventListener("change", () => renderChart());
+  window.matchMedia(PHONE_SCREEN).addEventListener("change", () => {
+    setChartExtraHeight(0);
+    renderChart();
+  });
   let width = window.innerWidth, timer = null;
   window.addEventListener("resize", () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (window.innerWidth === width) return;
       width = window.innerWidth;
-      if (useHorizontalBars() || barPanChanges() || barNamesChange() || drawerBeside()) renderChart();
+      setChartExtraHeight(0);
+      if (useHorizontalBars() || barPanChanges() || barNamesChange() || drawerBeside()
+          || (sizeFilterOn && (width < 1340 || lastBarMarginL > BAR_MARGIN.l))) renderChart();
     }, 200);
   });
   // A touch closes the tooltip wherever it lands (a tap shows none:
@@ -2797,7 +2893,7 @@ function bindNarrowScreenListeners() {
     if (x >= fl._size.l || y < 0 || y > fl._size.h) return;
     const i = Math.round(fl.yaxis.p2l(y));
     if (!trace.customdata?.[i]) return;
-    onChartHover({ points: [{ customdata: trace.customdata[i], x: trace.x[i], y: i }], event: e });
+    onChartHover({ points: [{ customdata: trace.customdata[i], x: trace.x[i], y: i, data: trace }], event: e });
     openFromChart(trace.customdata[i].modelDir);
   });
 }
@@ -2812,8 +2908,13 @@ function barPanChanges() {
   return getModelList().length * BAR_SLOT_MIN_PX > chart.clientWidth - BAR_MARGIN.l - BAR_MARGIN.r - barYLabelPx;
 }
 
+let chartExtraHeight = 0;
+let chartHeightMode = "base";   // "base" (CSS height + extra) | "explicit" (setChartHeight)
+
 function setChartHeight(px) {
   const el = document.getElementById("chart");
+  chartExtraHeight = 0;
+  chartHeightMode = px == null ? "base" : "explicit";
   if (el) el.style.height = px == null ? "" : px + "px";
 }
 
@@ -2854,30 +2955,39 @@ function rotatedLabelShift(angleDeg, slotPx) {
 /** Make the chart box `extra` px taller than the stylesheet's height (room
  *  for long model names below the bars) or, negative, shorter (bars without
  *  names), so the plot area keeps its size; 0 restores the stylesheet's
- *  height. */
-function setChartExtraHeight(extra) {
+ *  height. Avoids forced synchronous reflows when `extra` is unchanged. */
+function setChartExtraHeight(extra, baseHeight = null) {
   const el = document.getElementById("chart");
   if (!el) return;
-  el.style.height = "";
-  if (extra) el.style.height = el.clientHeight + extra + "px";
+  if (!extra) {
+    if (chartExtraHeight !== 0 || chartHeightMode !== "base" || el.style.height) el.style.height = "";
+    chartExtraHeight = 0;
+    chartHeightMode = "base";
+    return;
+  }
+  if (chartHeightMode === "base" && extra === chartExtraHeight && el.style.height) return;
+  let base = baseHeight;
+  if (base == null || chartHeightMode !== "base") {
+    el.style.height = "";
+    base = el.clientHeight;
+  }
+  chartExtraHeight = extra;
+  chartHeightMode = "base";
+  el.style.height = base + extra + "px";
 }
 
-/** Whether the bars carry their names under them: not on a narrow page (a
- *  tablet, a window under about 1260px), whose side padding can't hold the
- *  first names — nor the pan buttons (bar-pan.js buttonFitsBeside). There
- *  the plot spans the column, as on a wide page, instead of leaving room
- *  for the names, and a bar's tooltip (a tap or hover) names it. `left`:
- *  the chart's left edge on the screen (with the drawer open, where it is
- *  without the drawer). */
-function showBarNames(chartEl, left = chartEl.getBoundingClientRect().left) {
-  return buttonFitsBeside(left + BAR_MARGIN.l);
+let lastBarMarginL = 105;
+
+/** Vertical bar charts always display model names — on medium viewports
+ *  (641–1259px) where side padding is tight, barView dynamically expands
+ *  margin.l so the leftmost rotated labels stay inside the viewport. */
+function showBarNames() {
+  return true;
 }
 
-/** Whether a resize crosses that width: the bars gain or lose their names. */
+/** Whether a resize changes name visibility (kept for compatibility). */
 function barNamesChange() {
-  const chart = document.getElementById("chart");
-  return !!chart && sizeFilterOn && !useHorizontalBars()
-    && showBarNames(chart, drawerBeside() ? closedChartFrame().left : undefined) !== barNamesShown;
+  return false;
 }
 
 /** The bars ordered by performance: highest value first (every metric of
@@ -2934,20 +3044,23 @@ function renderModelBars(modelNames, opts) {
   // drawer (bar-pan.js pans to the bars it covers); one whose bars all fit
   // ends at the drawer's edge, panning to those it would cover.
   const closed = drawerBeside() ? closedChartFrame() : null;
-  barNamesShown = chartEl ? showBarNames(chartEl, closed?.left) : true;
+  barNamesShown = showBarNames();
+  const chartLeft = closed ? closed.left : (chartEl?.getBoundingClientRect().left ?? 0);
   // The y-axis's ticks, as Plotly would place them on the plot's height
   // (which stays the stylesheet's chart height less the default margins,
   // whatever the names need: setChartExtraHeight), and their column.
-  setChartExtraHeight(0);
-  const yTicks = barYTicks(yRange, (chartEl?.clientHeight || 500) - BAR_MARGIN.t - BAR_MARGIN.b);
+  if (chartHeightMode !== "base") setChartExtraHeight(0);
+  const baseHeight = (chartEl?.clientHeight || 500) - chartExtraHeight;
+  const yTicks = barYTicks(yRange, baseHeight - BAR_MARGIN.t - BAR_MARGIN.b);
   barYLabelPx = Math.ceil(Math.max(0, ...measureLabels(yTicks.map((tk) => tk.text), Y_TICK_FONT.size, Y_TICK_FONT.weight))) + Y_LABEL_GAP_PX;
-  const asClosed = closed ? barView(labels, closed.width, barNamesShown, barYLabelPx) : null;
+  const asClosed = closed ? barView(labels, closed.width, barNamesShown, barYLabelPx, null, chartLeft) : null;
   if (closed) setChartCut(asClosed.panning ? 0 : chartCovered());
   const cut = closed ? chartCut() > 0 : false;
   const chartWidth = chartEl?.clientWidth || 1200;
-  const view = barView(labels, chartWidth, barNamesShown, barYLabelPx, cut ? asClosed.slotPx : null);
+  const view = barView(labels, chartWidth, barNamesShown, barYLabelPx, cut ? asClosed.slotPx : null, chartLeft, cut ? asClosed.margin.l : null);
   const { tickAngle, labelShift, margin, lead } = view;
-  setChartExtraHeight(margin.b - BAR_MARGIN.b);
+  lastBarMarginL = margin.l;
+  setChartExtraHeight(margin.b - BAR_MARGIN.b, baseHeight);
   // (At the start, barViewStart stays -Infinity: the start of this layout,
   // whose lead may differ from the last one's.)
   const viewStart = view.panning ? Math.min(Math.max(-lead, barViewStart), labels.length - view.visible) : -Infinity;
@@ -2957,23 +3070,21 @@ function renderModelBars(modelNames, opts) {
   // 0.1 slot before the first bar (as Plotly's plot did, before the column):
   // labels of empty shapes over the band, both in the layer between the
   // gridlines and the bars — under the bars (one widened by the hover can
-  // reach them) and cut at the plot's edge with them. One on the plot's
-  // bottom or top edge sits just inside it. (Shape labels keep ~3px from
-  // their shape's edge.)
+  // reach them) and clipped horizontally at the plot's edges (bar-pan.js) so
+  // even the bottom/top tick ("0") stays centred on its gridline without
+  // shifting toward its neighbour. (Shape labels keep ~3px from their edge.)
   const numbersEnd = -0.6;
-  const plotHeight = (chartEl?.clientHeight || 500) - margin.t - margin.b;
-  const edgePx = (v) => (v - yRange[0]) / (yRange[1] - yRange[0]) * plotHeight;
+  const yPad = (yRange[1] - yRange[0]) * 0.015;
   const yNumbers = [
     { type: "rect", layer: "between", name: AXIS_LABELS, xref: "x", yref: "y",
-      x0: -0.5 - lead, x1: numbersEnd, y0: yRange[0], y1: yRange[1], fillcolor: "#fff", line: { width: 0 } },
+      x0: -0.5 - lead, x1: numbersEnd, y0: yRange[0] - yPad, y1: yRange[1] + yPad, fillcolor: "#fdfefe", line: { width: 0 } },
     ...yTicks.map((tk) => ({
       type: "rect", layer: "between", name: AXIS_LABELS, xref: "x", yref: "y",
       x0: -0.5 - lead, x1: numbersEnd - (Y_LABEL_GAP_PX - 3) / view.slotPx, y0: tk.v, y1: tk.v,
       fillcolor: "rgba(0,0,0,0)", line: { width: 0 },
       label: {
         text: tk.text, font: { ...Y_TICK_FONT }, padding: 0,
-        textposition: edgePx(tk.v) < Y_TICK_FONT.size * 0.6 ? "bottom right"
-          : plotHeight - edgePx(tk.v) < Y_TICK_FONT.size * 0.6 ? "top right" : "middle right",
+        textposition: "middle right",
       },
     })),
   ];
@@ -2996,7 +3107,7 @@ function renderModelBars(modelNames, opts) {
       text: values[i] != null ? values[i].toFixed(fmt) : "",
       showarrow: false, yshift: below[i] ? -10 : 10,
       xanchor: "center",
-      font: { size: computeAnnotationFontSize(barsInView(asClosed || view, labels.length)), color: "#000", weight: 500 },
+      font: { size: computeAnnotationFontSize(barsInView(asClosed || view, labels.length)), color: "#161c24", weight: 500 },
     })),
     images: buildOrgImages(modelNames, xPositions, values, yRange),
   });
@@ -3054,54 +3165,77 @@ function barYTicks([lo, hi], lengthPx) {
   return ticks;
 }
 
+/** Left overhang (px past the plot's left edge) of the bar labels. */
+function barLeftOverhang(labels, angleDeg, slotPx, lead, shift) {
+  const rad = Math.abs(angleDeg) * Math.PI / 180;
+  const lineHeight = TICK_FONT_SIZE * 1.2;
+  const widths = measureLabels(labels);
+  return Math.max(0, ...widths.map((w, i) => {
+    const reach = rad === 0 ? w / 2 : w * Math.cos(rad) + (lineHeight / 2) * Math.sin(rad);
+    return reach - (lead + 0.5 + i) * slotPx - shift;
+  }));
+}
+
 /** The bars' geometry: all of them across the plot when each gets at least
- *  BAR_SLOT_MIN_PX (as before); else as many as fit at about BAR_SLOT_PX,
- *  plus a peek of the next, and the chart pans (bar-pan.js; its ‹ › buttons
- *  sit outside the plot, or on top of its edges). The y-axis's numbers take
- *  the first `numbersPx` of the plot, then 0.1 slot, then the first bar;
- *  panned, they go with it. Returns {panning, visible (slots in view, the
- *  peek included), slotPx, lead (the slots before the first bar's: the
- *  numbers' column and the 0.1), tickAngle, labelShift, margin}. The plot
- *  starts at the page column's edge, under the title, whatever the names:
- *  the first ones hang into the page's side padding (one too long even for
- *  that is cut at the window's edge), and the bottom margin fits their
- *  drop. A panning plot also reaches the column's right edge. Without
- *  `names` (showBarNames) the plot needs little room below. */
-function barView(labels, chartWidth, names, numbersPx, fixedSlotPx = null) {
-  if (fixedSlotPx) return fixedBarView(labels, chartWidth, names, numbersPx, fixedSlotPx);
-  const fitWidth = chartWidth - BAR_MARGIN.l - BAR_MARGIN.r - numbersPx;
-  const panning = labels.length * BAR_SLOT_MIN_PX > fitWidth;
-  const r = panning ? 0 : BAR_MARGIN.r;
-  let slotPx, visible;
-  if (panning) {
-    // From the start: the numbers, 0.1 slot, as many bars as fit at about
-    // BAR_SLOT_PX, and BAR_PEEK of the next.
-    const room = chartWidth - BAR_MARGIN.l - numbersPx;
-    slotPx = room / (Math.max(4, Math.floor(room / BAR_SLOT_PX)) + 0.1 + BAR_PEEK);
-    visible = (chartWidth - BAR_MARGIN.l) / slotPx;
-  } else {
-    slotPx = fitWidth / (labels.length + 0.1);
-    visible = labels.length;
+ *  BAR_SLOT_MIN_PX; else as many as fit at about BAR_SLOT_PX, plus a peek
+ *  of the next, and the chart pans. On medium viewports where `#chart`'s
+ *  left edge sits near or left of the viewport edge, `margin.l` expands
+ *  dynamically so rotated labels on the first bars stay inside the screen. */
+function barView(labels, chartWidth, names, numbersPx, fixedSlotPx = null, chartLeft = null, fixedMarginL = null) {
+  if (fixedSlotPx) return fixedBarView(labels, chartWidth, names, numbersPx, fixedSlotPx, fixedMarginL ?? BAR_MARGIN.l);
+  const compute = (marginL, minAngle = 0) => {
+    const fitWidth = Math.max(120, chartWidth - marginL - BAR_MARGIN.r - numbersPx);
+    const panning = labels.length * BAR_SLOT_MIN_PX > fitWidth;
+    const r = panning ? 0 : BAR_MARGIN.r;
+    let slotPx, visible;
+    if (panning) {
+      const room = Math.max(120, chartWidth - marginL - numbersPx);
+      slotPx = room / (Math.max(4, Math.floor(room / BAR_SLOT_PX)) + 0.1 + BAR_PEEK);
+      visible = (chartWidth - marginL) / slotPx;
+    } else {
+      slotPx = fitWidth / (labels.length + 0.1);
+      visible = labels.length;
+    }
+    const lead = numbersPx / slotPx + 0.1;
+    if (!names) {
+      return { panning, visible, slotPx, lead, tickAngle: 0, labelShift: 0, margin: { ...BAR_MARGIN, l: marginL, r, b: BAR_BARE_MARGIN_B } };
+    }
+    let tickAngle = computeTickAngle(labels, slotPx);
+    if (minAngle && tickAngle !== 0 && Math.abs(tickAngle) < minAngle) tickAngle = -minAngle;
+    const labelShift = rotatedLabelShift(tickAngle, slotPx);
+    const { b } = barMargins(labels, tickAngle, slotPx, labelShift);
+    return { panning, visible, slotPx, lead, tickAngle, labelShift, margin: { ...BAR_MARGIN, l: marginL, r, b } };
+  };
+  let view = compute(BAR_MARGIN.l);
+  if (names && chartLeft != null) {
+    const padScreen = 12;
+    const overhang = barLeftOverhang(labels, view.tickAngle, view.slotPx, view.lead, view.labelShift);
+    let deficit = Math.ceil(overhang + padScreen - (chartLeft + BAR_MARGIN.l));
+    if (deficit > 0) {
+      // Steepen shallow angles to at least -45° first so horizontal overhang
+      // shrinks before borrowing horizontal room from the bars.
+      const steeper = compute(BAR_MARGIN.l, 45);
+      const steepOverhang = barLeftOverhang(labels, steeper.tickAngle, steeper.slotPx, steeper.lead, steeper.labelShift);
+      const steepDeficit = Math.ceil(steepOverhang + padScreen - (chartLeft + BAR_MARGIN.l));
+      const useSteep = steepDeficit < deficit;
+      const chosenDeficit = useSteep ? steepDeficit : deficit;
+      const maxExtra = Math.max(0, Math.round(chartWidth * 0.22));
+      const extraL = Math.max(0, Math.min(maxExtra, chosenDeficit));
+      view = compute(BAR_MARGIN.l + extraL, useSteep ? 45 : 0);
+    }
   }
-  const lead = numbersPx / slotPx + 0.1;
-  if (!names) {
-    return { panning, visible, slotPx, lead, tickAngle: 0, labelShift: 0, margin: { ...BAR_MARGIN, r, b: BAR_BARE_MARGIN_B } };
-  }
-  const tickAngle = computeTickAngle(labels, slotPx);
-  const labelShift = rotatedLabelShift(tickAngle, slotPx);
-  const { b } = barMargins(labels, tickAngle, slotPx, labelShift);
-  return { panning, visible, slotPx, lead, tickAngle, labelShift, margin: { ...BAR_MARGIN, r, b } };
+  return view;
 }
 
 /** barView with the drawer open: the bars `slotPx` wide, as without the
  *  drawer, from the plot's left edge on; the plot reaches the drawer, and
  *  pans when they run under it. (`fixed`: the view isn't fitted to the
  *  bars.) */
-function fixedBarView(labels, chartWidth, names, numbersPx, slotPx) {
-  const visible = (chartWidth - BAR_MARGIN.l) / slotPx;
+function fixedBarView(labels, chartWidth, names, numbersPx, slotPx, marginL = BAR_MARGIN.l) {
+  const visible = (chartWidth - marginL) / slotPx;
   const lead = numbersPx / slotPx + 0.1;
   const panning = lead + labels.length > visible + 1e-6;
-  const margin = { ...BAR_MARGIN, r: 0 };
+  const margin = { ...BAR_MARGIN, l: marginL, r: 0 };
   if (!names) return { panning, fixed: true, visible, slotPx, lead, tickAngle: 0, labelShift: 0, margin: { ...margin, b: BAR_BARE_MARGIN_B } };
   const tickAngle = computeTickAngle(labels, slotPx);
   const labelShift = rotatedLabelShift(tickAngle, slotPx);
@@ -3148,11 +3282,11 @@ function renderModelBarsHorizontal(modelNames, { values, ciValues, customdata })
   const plotWidth = Math.max(1, width - margin.l - margin.r);
   const xRange = rowValueRange(values, ciValues, plotWidth);
   const layout = getPlotlyLayout({
-    xaxis: { ...makeYAxis(xRange), gridcolor: ROW_GRID_COLOR, zerolinecolor: ROW_ZERO_COLOR, side: "top", tickfont: { size: 11, color: "#64748b" } },
+    xaxis: { ...makeYAxis(xRange), gridcolor: ROW_GRID_COLOR, zerolinecolor: ROW_ZERO_COLOR, side: "top", tickfont: { size: 11, color: "#535d6a" } },
     yaxis: {
       range: [rows.length - 0.5, -0.5], tickvals: rows, ticktext,
       showgrid: false, automargin: false, ticks: "", ticklen: 0, ticklabelstandoff: ROW_LABEL_GAP_PX - 2,
-      tickfont: { size: ROW_LABEL_FONT, color: "#1e293b", weight: ROW_LABEL_WEIGHT },
+      tickfont: { size: ROW_LABEL_FONT, color: "#161c24", weight: ROW_LABEL_WEIGHT },
     },
     hovermode: "y",
     showlegend: false,
@@ -3163,7 +3297,7 @@ function renderModelBarsHorizontal(modelNames, { values, ciValues, customdata })
       text: v != null ? v.toFixed(fmt) : "",
       showarrow: false,
       xanchor: below[i] ? "right" : "left", xshift: below[i] ? -4 : 4,
-      font: { size: ROW_LABEL_FONT, color: "#000", weight: 500 },
+      font: { size: ROW_LABEL_FONT, color: "#161c24", weight: 500 },
     })),
     images: buildRowLogos(modelNames, values, xRange, plotWidth),
   });
@@ -3237,11 +3371,11 @@ function renderEmptyState(message) {
     xaxis: { visible: false },
     yaxis: { visible: false },
     showlegend: false,
-    margin: narrow ? { l: 8, r: 8, t: 8, b: 8 } : { l: 105, r: 4, t: 8, b: 100 },
+    margin: narrow ? { l: 8, r: 8, t: 16, b: 16 } : { l: 88, r: 0, t: 16, b: 16 },
     annotations: [{
       text: narrow ? message.replace(/ – /, " –<br>") : message,
       xref: "paper", yref: "paper", x: 0.5, y: 0.5,
-      showarrow: false, font: { size: 15, color: "#64748b" },
+      showarrow: false, font: { size: 15, color: "#535d6a" },
     }],
   });
   plotChart([], touchSafe(layout), plotlyConfig, null, hideTooltip);
@@ -3249,7 +3383,7 @@ function renderEmptyState(message) {
 
 function renderAggregateBarChart() {
   const modelNames = getModelList();
-  const results = modelNames.map((m) => aggregateModelResult(m, modelNames));
+  const results = aggregateModelResults(modelNames);
   renderModelBars(modelNames, {
     // A model without a score on any selected task gets no bar (not a 0).
     values: results.map((r) => r ? r.score : null),
@@ -3257,7 +3391,7 @@ function renderAggregateBarChart() {
     customdata: results.map((r, i) => ({
       count: r ? r.count : 0, ci: r ? r.ci : null, modelDir: modelNames[i],
     })),
-    yRange: computeAggregateYRange(),
+    yRange: barYRange(results),
   });
 }
 
@@ -3273,7 +3407,7 @@ function renderSingleBenchmarkBarChart(benchmark) {
     values: points.map((p) => p ? p.score : null),
     ciValues: wantCI() ? points.map((p) => p ? p.ci : null) : null,
     customdata: modelNames.map((m, i) => ({ ci: points[i]?.ci ?? null, modelDir: m })),
-    yRange: computeSingleYRange(benchmark, metric),
+    yRange: barYRange(points),
   });
 }
 
@@ -3285,9 +3419,11 @@ function renderSingleBenchmarkBarChart(benchmark) {
 
 function renderAggregateScatter() {
   const modelNames = getModelList();
+  const results = aggregateModelResults(modelNames);
+  const byModel = new Map(modelNames.map((m, i) => [m, results[i]]));
   const { xs, ys, dirs, colors, cis, extras } = collectScatterPoints(
-    modelNames, (m) => aggregateModelResult(m, modelNames));
-  plotScatter(xs, ys, dirs, colors, cis, computeAggregateYRange(), extras);
+    modelNames, (m) => byModel.get(m));
+  plotScatter(xs, ys, dirs, colors, cis, barYRange(results), extras);
 }
 
 function renderSingleBenchmarkScatter(benchmark) {
@@ -3297,9 +3433,11 @@ function renderSingleBenchmarkScatter(benchmark) {
   const allRaw = (state.currentNormalization !== "none")
     ? allRawScores(modelNames, benchmark, metric)
     : null;
+  const points = modelNames.map((m) => modelScoreCI(m, benchmark, metric, allRaw));
+  const byModel = new Map(modelNames.map((m, i) => [m, points[i]]));
   const { xs, ys, dirs, colors, cis, extras } = collectScatterPoints(
-    modelNames, (m) => modelScoreCI(m, benchmark, metric, allRaw));
-  plotScatter(xs, ys, dirs, colors, cis, computeSingleYRange(benchmark, metric), extras);
+    modelNames, (m) => byModel.get(m));
+  plotScatter(xs, ys, dirs, colors, cis, barYRange(points), extras);
 }
 
 /** Build a single-trace scatter chart: one marker per model, org logos
@@ -3330,18 +3468,22 @@ function plotScatter(xs, ys, dirs, colors, cis, yRange, extras) {
   // taller plot, to spread the points out, but one that fits its screen.
   const narrow = useHorizontalBars();
   if (narrow) setChartHeight(Math.round(Math.min(560, Math.max(300, window.innerHeight * 0.68))));
-  const margin = { l: narrow ? 40 : 105, r: 20, t: 8, b: 60 };
+  const el = document.getElementById("chart");
+  const plotH = Math.max(1, (el?.clientHeight || 500) - 8 - 60);
+  const margin = {
+    l: measureYAxisMarginLeft(yRange, plotH, narrow ? { baseLeft: 4, minMargin: 40 } : { baseLeft: 88, minMargin: 105 }),
+    r: 20, t: 8, b: 60,
+  };
   const xaxis = scatterXAxis(xs);
   const yaxis = makeYAxis(yRange);
   if (narrow) {   // (light lines, as the phone's bars have)
     xaxis.gridcolor = yaxis.gridcolor = ROW_GRID_COLOR;
     yaxis.zerolinecolor = ROW_ZERO_COLOR;
   }
-  const el = document.getElementById("chart");
   const composite = buildScatterCompositeImages(dirs, xs, paperYs, colors, {
     disk: narrow ? SCATTER_DISK_PX_NARROW : SCATTER_DISK_PX,
     plotW: Math.max(1, (el?.clientWidth || 1200) - margin.l - margin.r),
-    plotH: Math.max(1, (el?.clientHeight || 500) - margin.t - margin.b),
+    plotH,
     xSpan: xaxis.range[1] - xaxis.range[0],
   });
   const layout = getPlotlyLayout({
@@ -3388,17 +3530,6 @@ function barYRange(points) {
   return [mn - Math.max((hi - mn) * 0.05, state.scoreTop * 0.005), hi];
 }
 
-function computeAggregateYRange() {
-  const modelNames = getModelList();
-  return barYRange(modelNames.map((m) => aggregateModelResult(m, modelNames)));
-}
-
-function computeSingleYRange(benchmark, metric) {
-  const modelNames = getModelList();
-  const raws = allRawScores(modelNames, benchmark, metric);
-  return barYRange(modelNames.map((m) => modelScoreCI(m, benchmark, metric, raws)));
-}
-
 // ─────────────────────────────────────────────────────────────
 // Chart title & hover description
 // ─────────────────────────────────────────────────────────────
@@ -3421,7 +3552,6 @@ function getChartTitleText() {
   if (sel === "__all_macro__" || sel === "__all__") {
     return prefix + " across all NorEval tasks" + tail;
   }
-  if (sel === "__filtered__") return prefix + " across signal-filtered tasks" + tail;
   if (sel === "__custom__" || sel === "__custom_macro__") return prefix + " across " + state.checkedTasks.size + " selected tasks" + tail;
   if (sel.startsWith("__cat__")) return prefix + " across " + sel.slice(7) + " tasks" + tail;
   if (sel.startsWith("__eval__")) return prefix + " across " + sel.slice(8) + " tasks" + tail;
@@ -3432,18 +3562,6 @@ function getChartTitleText() {
   return "";
 }
 
-function getSubtaskDescription(benchmark, metric) {
-  if (!metric || metric.indexOf(": ") === -1) return null;
-  const info = state.metricsSetup[benchmark];
-  if (!info || !info.subtasks) return null;
-  const base = getBaseMetric(metric);
-  const label = metric.slice(base.length + 2);
-  for (const st of Object.values(info.subtasks)) {
-    if (st.pretty_name === label) return st.description || null;
-  }
-  return null;
-}
-
 /** Build the hover description shown when the user hovers the chart title.
  *  Returns { body, footer }. Body is plain text; footer is an optional URL. */
 function getChartTitleDescription() {
@@ -3452,7 +3570,7 @@ function getChartTitleDescription() {
     return { body: getAggregateDescription(), footer: "" };
   }
   if (state.metricsSetup[sel]) {
-    return taskTitleDescription(sel, getSubtaskDescription);
+    return taskTitleDescription(sel);
   }
   return { body: "", footer: "" };
 }

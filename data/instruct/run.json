@@ -495,7 +495,7 @@
   "max_response_chars": 16000
  },
  "columns": {
-  "model": "name of the evaluated model in this harness (configs/models.yaml); `-think` = thinking turned on",
+  "model": "name of the evaluated model in this harness (configs/models.yaml); `-think` = thinking turned on, `-16k` = 16,384-token budget (and context)",
   "model_repo": "Hugging Face repository of the checkpoint (empty for the judge controls)",
   "model_revision": "commit of the checkpoint that was evaluated",
   "thinking": "true for the variants run with the chat template's enable_thinking=true",

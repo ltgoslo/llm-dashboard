@@ -48,8 +48,52 @@ export function downloadJSON(data, filename) {
   URL.revokeObjectURL(url);
 }
 
+/** Gridlines, on both axes. */
+export const GRID_COLOR = "#e2e8ef";
+
 /** The y-axis's tick labels. */
-export const Y_TICK_FONT = { size: 13.6, color: "#64748b", weight: 500 };
+export const Y_TICK_FONT = { size: 13.6, color: "#535d6a", weight: 500 };
+/** Numeric x-axis tick labels (scatter & progress charts). */
+export const X_TICK_FONT = { size: 13, color: "#535d6a", weight: 500 };
+
+/** Axis titles, and other captions on the plot (progress.js's squeeze). */
+export const AXIS_TITLE_FONT = { size: 13, color: "#535d6a" };
+
+/** Uniform Oslo Mist styling for axis titles across scatter & progress charts. */
+export function axisTitleSpec(text) {
+  return text ? { text, font: { ...AXIS_TITLE_FONT }, standoff: 12 } : "";
+}
+
+let yMeasureCtx = null;
+/** Estimate the widest y-axis tick label for `yRange` on `plotHeightPx` and
+ *  return a left margin large enough that tick numbers sit flush with
+ *  `baseLeft` (88px = column left edge on desktop) instead of protruding left
+ *  when ticks grow to "100", "−1.5", or "0.45". Never shrinks below `minMargin`. */
+export function measureYAxisMarginLeft(yRange, plotHeightPx, { baseLeft = 88, minMargin = 105 } = {}) {
+  if (!Array.isArray(yRange) || !(yRange[1] > yRange[0])) return minMargin;
+  const [lo, hi] = yRange;
+  const nt = Math.min(9, Math.max(4, (plotHeightPx || 400) / 40)) + 1;
+  const rough = (hi - lo) / nt;
+  if (!(rough > 0)) return minMargin;
+  const base = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * base).find((s) => s >= rough * (1 - 1e-9)) || rough;
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const labels = [];
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9; k++) {
+    const v = +(k * step).toFixed(decimals + 2);
+    labels.push((v < 0 ? "\u2212" : "") + String(+Math.abs(v).toFixed(decimals)));
+  }
+  if (!labels.length) return minMargin;
+  let maxW = 0;
+  try {
+    if (!yMeasureCtx) yMeasureCtx = document.createElement("canvas").getContext("2d");
+    yMeasureCtx.font = `${Y_TICK_FONT.weight} ${Y_TICK_FONT.size}px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
+    for (const s of labels) maxW = Math.max(maxW, yMeasureCtx.measureText(s).width);
+  } catch (_) {
+    for (const s of labels) maxW = Math.max(maxW, s.length * Y_TICK_FONT.size * 0.58);
+  }
+  return Math.max(minMargin, baseLeft + Math.ceil(maxW) + 2);
+}
 
 /** A number as an export gives it: at most 4 decimals (an integer, a token
  *  count, as it is). */
@@ -90,7 +134,8 @@ export function exportChartDataAsJSON(gd, metadata, filename) {
   }
   out.settings = settings;
   const shown = (t) => t.visible !== false && t.visible !== "legendonly";
-  const lines = gd.data.filter((t) => t.fill !== "toself" && shown(t));
+  // Not the lines joining progress runs (progress.js pushConnectors).
+  const lines = gd.data.filter((t) => t.fill !== "toself" && !t._connector && shown(t));
   const bands = gd.data.filter((t) => t.fill === "toself" && shown(t));
   const ci = (y, hi, lo) => (y == null || hi == null ? undefined : [exportNumber(y - (lo ?? hi)), exportNumber(y + hi)]);
   const labelled = lines.filter((t) => Array.isArray(t.customdata) && t.customdata.some((d) => d?.label != null));
@@ -98,32 +143,40 @@ export function exportChartDataAsJSON(gd, metadata, filename) {
     const seen = new Set();
     out.models = [];
     for (const t of labelled) {
+      const horiz = t.orientation === "h";
+      const valArr = horiz ? t.x : t.y;
+      const errObj = horiz ? t.error_x : t.error_y;
       t.customdata.forEach((d, i) => {
         if (d?.label == null || seen.has(d.label)) return;
         seen.add(d.label);
-        const y = t.y[i];
-        const rec = { model: d.label, score: exportNumber(y) };
+        const score = valArr[i];
+        const rec = { model: d.label, score: exportNumber(score) };
         if (t.type !== "bar") rec.parameters_b = exportNumber(t.x[i]);
-        const range = ci(y, t.error_y?.array?.[i], t.error_y?.arrayminus?.[i]);
+        const range = ci(score, errObj?.array?.[i], errObj?.arrayminus?.[i]);
         if (range) rec.ci_95 = range;
         out.models.push(rec);
       });
     }
   } else {
     out.series = lines.map((t) => {
-      // A line's band (its legend group's): its upper edge, then its lower
-      // edge backwards, over the same xs.
-      const band = bands.find((b) => b.legendgroup != null && b.legendgroup === t.legendgroup);
+      // A line's band (the one it names, else its legend group's): its
+      // upper edge, then its lower edge backwards, over the same xs.
+      const band = t._band
+        ? bands.find((b) => b === t._band)
+        : bands.find((b) => b.legendgroup != null && b.legendgroup === t.legendgroup);
       const bandAt = new Map();
       if (band) {
         const n = band.x.length / 2;
         for (let i = 0; i < n; i++) bandAt.set(band.x[i], [band.y[2 * n - 1 - i], band.y[i]]);
       }
+      // A progress chart with a squeezed x-axis plots x off the token count
+      // (progress.js makeXScale): export the token count.
+      const toX = gd._xScale?.toTokens || ((xv) => xv);
       const points = [];
       Array.from(t.x).forEach((xv, i) => {
         const y = t.y[i];
         if (y == null) return;
-        const p = { x: exportNumber(xv), y: exportNumber(y) };
+        const p = { x: exportNumber(toX(xv)), y: exportNumber(y) };
         const b = bandAt.get(xv);
         if (b) p.ci_95 = b.map(exportNumber);
         points.push(p);
@@ -160,19 +213,19 @@ export function makePlotlyConfig(filenamePrefix, getJsonMetadata) {
 /** Standard Plotly layout with sensible defaults; merge with overrides. */
 export function getPlotlyLayout(overrides) {
   const result = Object.assign({
-    // Mirror the page's --font-sans (see shared/style.css) so chart text
-    // matches the rest of the dashboard.
-    font: { family: "'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif", size: 13 },
+    // Mirror the page's --font-sans & --fg (see shared/style.css) so chart text
+    // matches the rest of the dashboard instead of Plotly's warm #444 default.
+    font: { family: "'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif", size: 13, color: "#161c24" },
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
     margin: { l: 60, r: 20, t: 50, b: 80 },
     autosize: true,
     hovermode: "closest",
   }, overrides);
-  const axisDefaults = { showline: false, zeroline: false, gridcolor: "#d8dce3" };
+  const axisDefaults = { showline: false, zeroline: false, gridcolor: GRID_COLOR };
   result.xaxis = Object.assign({ automargin: true }, axisDefaults, result.xaxis);
   // Y-axis tick labels match .control-group label styling in shared/style.css:
-  // 0.85rem (≈13.6px), weight 500, --fg-muted colour (#64748b).
+  // 0.85rem (≈13.6px), weight 500, --fg-muted colour (#535d6a).
   result.yaxis = Object.assign({ tickfont: { ...Y_TICK_FONT } }, axisDefaults, result.yaxis);
   return result;
 }
@@ -182,7 +235,7 @@ export function getPlotlyLayout(overrides) {
 export function makeYAxis(range) {
   return {
     title: "", range,
-    showgrid: true, gridcolor: "#d4d8dd", automargin: false, ticks: "", ticklen: 0,
+    showgrid: true, gridcolor: GRID_COLOR, zerolinecolor: "#cbd4df", automargin: false, ticks: "", ticklen: 0,
     zeroline: state.currentNormalization === "zscore",
   };
 }
@@ -201,9 +254,11 @@ export function makeErrorY(ciValues) {
 }
 
 // Bar "grow-up" animation. Debounced so rapid renders (e.g. dragging the size
-// slider) don't constantly re-animate. We do the animation by hand with a
-// requestAnimationFrame loop rather than via Plotly.animate, because
-// Plotly.animate's bar-trace transitions are flaky in Firefox.
+// slider) don't constantly re-animate. Instead of calling Plotly.update() on
+// every frame (which rebuilds the SVG and forces layout reflows), we render
+// the final geometry once via Plotly.react/newPlot and drive the already-drawn
+// bar paths, error bars, and score annotations with pure CSS transforms and
+// opacity inside requestAnimationFrame.
 //
 // Two phases driven by one clock:
 //   Phase 1 (BAR_ANIM_DURATION): bars grow 0 → score.
@@ -221,6 +276,7 @@ const ERR_ANIM_DURATION = 250;
 const PHASE_OVERLAP = 250;   // ms by which phase 2 overlaps the tail of phase 1
 const BAR_ANIM_DEBOUNCE = 250;
 let lastPlotTime = 0;
+let plotRevision = 0;
 /** The next plotChart draws the bars at once (a re-layout of the same
  *  chart, not a new one). */
 export function holdBarAnimation() { lastPlotTime = Date.now(); }
@@ -294,45 +350,41 @@ function distPointToRect(x, y, rect) {
 // separately so they ride along as their own group rather than being
 // mistaken for extra bars.
 const BAR_RECT_SELECTOR = ".barlayer .trace.bars .points path";
-// Aux elements that ride along with the bars (per model column, by index).
-// Used to clear their inline transforms on settle; the hover loop addresses
-// them directly when painting.
-const AUX_SELECTORS = [
-  ".barlayer .trace.bars .errorbar",   // error-bar I-beams (the <g>)
-  ".imagelayer image",                 // org logos
-  ".xtick",                            // x-axis tick labels
-  ".annotation",                       // score labels
-];
 
-// Cache one element's natural (pre-CSS-transform) screen rect + centre-x.
-// We briefly clear any inline scale/translate (transitions blocked) inside a
-// synchronous read so getBoundingClientRect sees the resting geometry and the
-// browser never paints the cleared state.
-function capRect(el) {
-  const savedScale = el.style.scale;
-  const savedTranslate = el.style.translate;
-  const savedTransition = el.style.transition;
-  const dirty = savedScale || savedTranslate;
-  if (dirty) {
-    el.style.transition = "none";
-    el.style.scale = "";
-    el.style.translate = "";
-  }
-  // getBoundingClientRect flushes pending style+layout, so the read reflects
-  // the cleared transforms even though we set them a statement ago.
-  const r = el.getBoundingClientRect();
-  el._natRect = (r.width > 0 && r.height > 0)
-    ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom,
-        width: r.width, height: r.height, cx: (r.left + r.right) / 2 }
-    : null;
-  if (dirty) {
-    el.style.scale = savedScale;
-    el.style.translate = savedTranslate;
-    // Flush the restored transforms while transitions are still off, so they
-    // snap back rather than animating from the natural state.
-    el.getBoundingClientRect();
-    el.style.transition = savedTransition;
-  }
+// Batch-measure every bar's natural (pre-CSS-transform) screen rect + centre-x
+// in a single layout flush (instead of 2×N flushes), and cache the resolved
+// column DOM elements so the 60/120fps hover loop runs zero querySelectorAll.
+function refreshBarDomCache(chartEl) {
+  const traces = chartEl.querySelectorAll(".barlayer .trace.bars");
+  if (!traces.length) { chartEl._barDomCache = null; return null; }
+  const bars = [];
+  const errorbars = [];
+  let N = 0;
+  traces.forEach((tr, traceIdx) => {
+    const paths = tr.querySelectorAll(".points path");
+    if (N === 0) N = paths.length;
+    paths.forEach((bar, modelIdx) => {
+      const rect = bar._natRect || null;
+      if (rect) bars.push({ el: bar, traceIdx, modelIdx, rect });
+    });
+    tr.querySelectorAll(".errorbar").forEach((el, i) => {
+      errorbars.push({ el, i });
+    });
+  });
+  if (!bars.length || N === 0) { chartEl._barDomCache = null; return null; }
+  const logos = [...chartEl.querySelectorAll(".imagelayer image")];
+  const xticks = [...chartEl.querySelectorAll(".xtick")].map((el, i) => ({ el, m: tickColumn(el, i) }));
+  const annPerModel = annotationsPerModel(chartEl, N);
+  const annotations = annPerModel > 0
+    ? [...chartEl.querySelectorAll(".annotation")].map((el, j) => ({
+        el,
+        m: annotationColumn(el, j, annPerModel),
+        rawIdx: +(el.getAttribute("data-index") ?? j),
+      }))
+    : [];
+  const cache = { bars, N, refWidth: bars[0].rect.width, logos, xticks, errorbars, annPerModel, annotations };
+  chartEl._barDomCache = cache;
+  return cache;
 }
 
 // We DO NOT measure inside the hover handler — that path is hostile (an
@@ -341,29 +393,41 @@ function capRect(el) {
 // partial-height rect if seeded mid-grow-up). Instead this runs at known
 // clean points (after a fresh layout / after the grow-up completes).
 function captureNaturalRects(chartEl) {
-  // Only bars need a cached rect — they're what the cursor is hit-tested
-  // against. Aux elements are positioned by model-column index, not measured.
-  chartEl.querySelectorAll(BAR_RECT_SELECTOR).forEach(capRect);
-}
-
-// Re-measure after every redraw that is not part of the grow-up animation:
-// a responsive resize relayouts the chart, and the hover would otherwise
-// hit-test against the old geometry (no bar magnifies or bolds under the
-// cursor); then put the hover pose back on what the redraw rebuilt
-// (attachBarHoverHighlight). Registered after each newPlot, which purges the
-// previous one.
-function recaptureOnRedraw(chartEl) {
-  chartEl.on("plotly_afterplot", () => {
-    if (chartEl._barAnimating) return;
-    captureNaturalRects(chartEl);
-    chartEl._barHoverRedrawn?.();
-  });
-}
-
-// Hover handlers ask this. Returns the captured natural rect or null. If
-// null, the bar is skipped this frame — better to do nothing than guess.
-function getBarNatRect(el) {
-  return el._natRect || null;
+  const barPaths = [...chartEl.querySelectorAll(BAR_RECT_SELECTOR)];
+  const dirty = [];
+  for (let i = 0; i < barPaths.length; i++) {
+    const el = barPaths[i];
+    const savedScale = el.style.scale;
+    const savedTranslate = el.style.translate;
+    if (savedScale || savedTranslate) {
+      dirty.push({ el, savedScale, savedTranslate, savedTransition: el.style.transition });
+      el.style.transition = "none";
+      el.style.scale = "";
+      el.style.translate = "";
+    }
+  }
+  // One synchronous layout flush reads every bar's resting rect.
+  for (let i = 0; i < barPaths.length; i++) {
+    const el = barPaths[i];
+    const r = el.getBoundingClientRect();
+    el._natRect = (r.width > 0 && r.height > 0)
+      ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+          width: r.width, height: r.height, cx: (r.left + r.right) / 2 }
+      : null;
+  }
+  if (dirty.length) {
+    for (let i = 0; i < dirty.length; i++) {
+      const d = dirty[i];
+      d.el.style.scale = d.savedScale;
+      d.el.style.translate = d.savedTranslate;
+    }
+    // Single flush while transitions are still off so transforms snap back.
+    dirty[0].el.getBoundingClientRect();
+    for (let i = 0; i < dirty.length; i++) {
+      dirty[i].el.style.transition = dirty[i].savedTransition;
+    }
+  }
+  refreshBarDomCache(chartEl);
 }
 
 /** A mouseleave into Plotly's drag cover — laid over the page while a
@@ -393,6 +457,100 @@ export function refreshBarHover(chartEl) {
  *  Instead, do the reverse: move `.yaxislayer-above` to *before*
  *  `.overplot` in the subplot. That preserves all transforms and just
  *  reorders the painting so bars/logos paint on top. */
+/** Rewrite a Plotly rounded-bar SVG path (circular A arcs or Q curves on its
+ *  outer end) to Apple-style continuous superellipse(2) squircle corners,
+ *  scaling the corner lead-in by 1.65× (clamped to bar dimensions) so visual
+ *  roundness matches circular cornerradius while eliminating the tangent kink. */
+function squircleBarPath(d) {
+  if (!d || (!d.includes("A") && !d.includes("a") && !d.includes("Q") && !d.includes("q"))) return d;
+  const cmds = d.match(/[MLHVAZQmlhvazq][^MLHVAZQmlhvazq]*/g);
+  if (!cmds) return d;
+  let cx = 0, cy = 0;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const curves = [];
+  const track = (x, y) => {
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  };
+  for (const seg of cmds) {
+    const op = seg[0];
+    const nums = (seg.slice(1).match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || []).map(Number);
+    if (op === "M" || op === "L") {
+      for (let i = 0; i + 1 < nums.length; i += 2) { cx = nums[i]; cy = nums[i + 1]; track(cx, cy); }
+    } else if (op === "m" || op === "l") {
+      for (let i = 0; i + 1 < nums.length; i += 2) { cx += nums[i]; cy += nums[i + 1]; track(cx, cy); }
+    } else if (op === "H") {
+      for (const v of nums) { cx = v; track(cx, cy); }
+    } else if (op === "h") {
+      for (const v of nums) { cx += v; track(cx, cy); }
+    } else if (op === "V") {
+      for (const v of nums) { cy = v; track(cx, cy); }
+    } else if (op === "v") {
+      for (const v of nums) { cy += v; track(cx, cy); }
+    } else if (op === "A" || op === "a") {
+      for (let i = 0; i + 6 < nums.length; i += 7) {
+        const sx = cx, sy = cy;
+        const rx = Math.abs(nums[i]), ry = Math.abs(nums[i + 1]);
+        cx = op === "A" ? nums[i + 5] : cx + nums[i + 5];
+        cy = op === "A" ? nums[i + 6] : cy + nums[i + 6];
+        track(cx, cy);
+        if (rx > 0 || ry > 0) curves.push({ sx, sy, ex: cx, ey: cy, r: Math.max(rx, ry) });
+      }
+    } else if (op === "Q" || op === "q") {
+      for (let i = 0; i + 3 < nums.length; i += 4) {
+        const sx = cx, sy = cy;
+        const qx = op === "Q" ? nums[i] : cx + nums[i];
+        const qy = op === "Q" ? nums[i + 1] : cy + nums[i + 1];
+        cx = op === "Q" ? nums[i + 2] : cx + nums[i + 2];
+        cy = op === "Q" ? nums[i + 3] : cy + nums[i + 3];
+        track(qx, qy); track(cx, cy);
+        const r = Math.max(Math.abs(cx - sx), Math.abs(cy - sy));
+        if (r > 0) curves.push({ sx, sy, ex: cx, ey: cy, r });
+      }
+    }
+  }
+  const w = x1 - x0, h = y1 - y0;
+  if (!curves.length || !(w > 0 && h > 0)) return d;
+  const r = Math.max(...curves.map((k) => k.r));
+  const eps = 1.5;
+  const touches = (pred) => curves.filter((k) => pred(k.sx, k.sy) || pred(k.ex, k.ey)).length;
+  const topN = touches((_, y) => Math.abs(y - y0) <= eps);
+  const botN = touches((_, y) => Math.abs(y - y1) <= eps);
+  const rightN = touches((x) => Math.abs(x - x1) <= eps);
+  const leftN = touches((x) => Math.abs(x - x0) <= eps);
+  const f = (n) => +n.toFixed(2);
+  // Continuous superellipse(2) single-cubic corner: P1=(c,0), P2=(0,c) with c=0.091*R.
+  if (topN >= 2 && botN < 2) {
+    const R = Math.min(r * 1.65, w / 2, h), c = R * 0.091;
+    return `M${f(x0)},${f(y1)}V${f(y0 + R)}C${f(x0)},${f(y0 + c)} ${f(x0 + c)},${f(y0)} ${f(x0 + R)},${f(y0)}H${f(x1 - R)}C${f(x1 - c)},${f(y0)} ${f(x1)},${f(y0 + c)} ${f(x1)},${f(y0 + R)}V${f(y1)}Z`;
+  }
+  if (botN >= 2 && topN < 2) {
+    const R = Math.min(r * 1.65, w / 2, h), c = R * 0.091;
+    return `M${f(x0)},${f(y0)}V${f(y1 - R)}C${f(x0)},${f(y1 - c)} ${f(x0 + c)},${f(y1)} ${f(x0 + R)},${f(y1)}H${f(x1 - R)}C${f(x1 - c)},${f(y1)} ${f(x1)},${f(y1 - c)} ${f(x1)},${f(y1 - R)}V${f(y0)}Z`;
+  }
+  if (rightN >= 2 && leftN < 2) {
+    const R = Math.min(r * 1.65, h / 2, w), c = R * 0.091;
+    return `M${f(x0)},${f(y0)}H${f(x1 - R)}C${f(x1 - c)},${f(y0)} ${f(x1)},${f(y0 + c)} ${f(x1)},${f(y0 + R)}V${f(y1 - R)}C${f(x1)},${f(y1 - c)} ${f(x1 - c)},${f(y1)} ${f(x1 - R)},${f(y1)}H${f(x0)}Z`;
+  }
+  if (leftN >= 2 && rightN < 2) {
+    const R = Math.min(r * 1.65, h / 2, w), c = R * 0.091;
+    return `M${f(x1)},${f(y0)}H${f(x0 + R)}C${f(x0 + c)},${f(y0)} ${f(x0)},${f(y0 + c)} ${f(x0)},${f(y0 + R)}V${f(y1 - R)}C${f(x0)},${f(y1 - c)} ${f(x0 + c)},${f(y1)} ${f(x0 + R)},${f(y1)}H${f(x1)}Z`;
+  }
+  return d;
+}
+
+/** Rewrite Plotly bar <path> corners to continuous squircles across all browsers. */
+function applySquircleBars(chartEl) {
+  if (!chartEl) return;
+  chartEl.querySelectorAll(".barlayer .trace.bars .points path").forEach((el) => {
+    const cur = el.getAttribute("d") || "";
+    if (!cur || cur === el._squircleD) return;
+    const sq = squircleBarPath(cur);
+    el._squircleD = sq;
+    if (sq !== cur) el.setAttribute("d", sq);
+  });
+}
+
 function liftBarsAndLogos(chartEl) {
   chartEl.querySelectorAll(".subplot.xy").forEach((subplot) => {
     const overplot = subplot.querySelector(".overplot");
@@ -400,6 +558,7 @@ function liftBarsAndLogos(chartEl) {
     const yaxisLabels = subplot.querySelector(":scope > .yaxislayer-above");
     if (yaxisLabels) subplot.insertBefore(yaxisLabels, overplot);
   });
+  applySquircleBars(chartEl);
   // UiO logo: pivot-point fix needs a reliable selector. Plotly inlines
   // the PNG as a base64 data URL on the DOM element, so we can't match
   // by `href` or by rendered dimensions (every logo gets the same sizex/
@@ -442,32 +601,29 @@ function applyLegendTitleGap(chartEl) {
   });
 }
 
-const LINE_CLIP_WIDTH = "99999";   // sentinel marking an already-widened rect
+const LINE_CLIP_PAD = 10;   // px beyond each side of the plot rect so edge markers aren't half-clipped
 
 /** Line-mode clipping: keep Plotly's plot-area clip vertically (so traces
- *  never spill above/under a fixed y-range) but open it horizontally (so
- *  markers at the first/last x-position aren't half-clipped at the plot
- *  edges, nor at the page margin). CSS can't express this on SVG <g>
- *  elements — `clip-path: inset()` resolves against the content bbox, not
- *  the plot rect — so widen the actual <clipPath> rect that the trace layer
- *  references. Plotly REUSES this rect node across redraws/resizes and
- *  resets its x/width back to the tight plot bounds, so we must re-widen on
- *  every plotly_afterplot. Guard on the live width attribute (not a one-shot
- *  flag on the node, which goes stale once Plotly resets the geometry). */
+ *  never spill above/under a fixed y-range) and pad it by LINE_CLIP_PAD px
+ *  horizontally so markers at the first/last x-position aren't half-clipped
+ *  while zoomed traces still stay clipped inside the plot box. Plotly
+ *  REUSES this rect node across redraws/resizes/zooms and resets its width
+ *  back to the plot's (on every redraw, a hover's restyle included), so we
+ *  re-apply on every plotly_afterplot, guarding against double-padding.
+ *  Plotly never sets the rect's x (0, the plot's left edge), so x is set
+ *  absolutely: shifting it from its current value moved the clip 10px left
+ *  on every hover, cutting the traces off from the right. */
 function widenLineModeClip(chartEl) {
-  // Plotly's plot-area clipPath carries class "plotclip" and an id ending in
-  // "plot" (e.g. "clip1a2b3xyplot"); its rect's width/height = the plot box.
-  // Target it directly — the older "walk .plot's clip-path url to the rect"
-  // chain was fragile and silently matched nothing. Axis/tick clips end in
-  // x/y/xy, so the id-suffix selector won't touch them.
   const rects = chartEl.querySelectorAll(
     'clipPath.plotclip > rect, clipPath[id$="plot"] > rect'
   );
   rects.forEach((rect) => {
-    if (rect.getAttribute("width") !== LINE_CLIP_WIDTH) {
-      rect.setAttribute("x", "-9999");
-      rect.setAttribute("width", LINE_CLIP_WIDTH);
-    }
+    const w = parseFloat(rect.getAttribute("width"));
+    if (!Number.isFinite(w) || w <= 0) return;
+    rect.setAttribute("x", String(-LINE_CLIP_PAD));
+    if (rect._paddedW != null && Math.abs(w - rect._paddedW) < 0.5) return;
+    rect._paddedW = w + LINE_CLIP_PAD * 2;
+    rect.setAttribute("width", String(rect._paddedW));
   });
 }
 
@@ -564,23 +720,12 @@ function attachBarHoverHighlight(chartEl) {
     }
   }
 
-  // Collect the bar paths with their cached natural rects. null until the
-  // first captureNaturalRects has run for this layout.
+  // Read the cached column DOM lists + natural rects (refreshed on captureNaturalRects).
+  // Returns null until captureNaturalRects has run for the current layout.
   function gatherBars() {
-    const traces = chartEl.querySelectorAll(".barlayer .trace.bars");
-    if (!traces.length) return null;
-    const bars = [];
-    let N = 0;
-    traces.forEach((tr, traceIdx) => {
-      const paths = tr.querySelectorAll(".points path");
-      if (N === 0) N = paths.length;
-      paths.forEach((bar, modelIdx) => {
-        const rect = getBarNatRect(bar);
-        if (rect) bars.push({ el: bar, traceIdx, modelIdx, rect });
-      });
-    });
-    if (!bars.length || N === 0) return null;
-    return { bars, N, refWidth: bars[0].rect.width };
+    const cache = chartEl._barDomCache;
+    if (cache && cache.bars.length && cache.bars[0].el.isConnected) return cache;
+    return refreshBarDomCache(chartEl);
   }
 
   // Per-model targets the current cursor implies: peak scale, dock shift,
@@ -603,8 +748,10 @@ function attachBarHoverHighlight(chartEl) {
       sumCx[i] += b.rect.cx; cnt[i] += 1;
       if (!cursor) return;
       const d = distPointToRect(cursor.x, cursor.y, b.rect);
-      const s = 1 + (BAR_HOVER_SCALE - 1) * hoverKernel(d / refWidth);
-      if (s > scale[i]) scale[i] = s;
+      if (!REDUCED_MOTION.matches) {
+        const s = 1 + (BAR_HOVER_SCALE - 1) * hoverKernel(d / refWidth);
+        if (s > scale[i]) scale[i] = s;
+      }
       if (d < dist[i]) dist[i] = d;
       if (d === 0 && !insideBar) insideBar = b;
     });
@@ -639,34 +786,30 @@ function attachBarHoverHighlight(chartEl) {
 
   // Write the current (eased) per-column state onto every element of each
   // column. Bars scale in x only (height encodes the score); logos scale
-  // uniformly like a dock icon. Aux elements are matched by index.
-  function paint(bars, N) {
-    bars.forEach((b) => {
-      const i = b.modelIdx;
+  // uniformly like a dock icon. Uses the cached DOM lists (zero querySelectorAll).
+  function paint(got) {
+    const { bars, N, logos, xticks, errorbars, annotations } = got;
+    for (let k = 0; k < bars.length; k++) {
+      const b = bars[k], i = b.modelIdx;
       b.el.style.scale = `${curScale[i]} 1`;
       b.el.style.translate = `${curShift[i]}px 0`;
-    });
-    chartEl.querySelectorAll(".imagelayer image").forEach((el, i) => {
-      if (i < N) {
-        el.style.scale = `${curScale[i]} ${curScale[i]}`;
-        el.style.translate = `${curShift[i]}px 0`;
-      }
-    });
-    chartEl.querySelectorAll(".xtick").forEach((el, i) => {
-      const m = tickColumn(el, i);
+    }
+    for (let i = 0; i < logos.length && i < N; i++) {
+      const s = curScale[i];
+      logos[i].style.scale = `${s} ${s}`;
+      logos[i].style.translate = `${curShift[i]}px 0`;
+    }
+    for (let k = 0; k < xticks.length; k++) {
+      const { el, m } = xticks[k];
       if (m < N) el.style.translate = `${curShift[m]}px 0`;
-    });
-    chartEl.querySelectorAll(".barlayer .trace.bars").forEach((tr) => {
-      tr.querySelectorAll(".errorbar").forEach((el, i) => {
-        if (i < N) el.style.translate = `${curShift[i]}px 0`;
-      });
-    });
-    const annPerModel = annotationsPerModel(chartEl, N);
-    if (annPerModel > 0) {
-      chartEl.querySelectorAll(".annotation").forEach((el, j) => {
-        const m = annotationColumn(el, j, annPerModel);
-        if (m < N) el.style.translate = `${curShift[m]}px 0`;
-      });
+    }
+    for (let k = 0; k < errorbars.length; k++) {
+      const { el, i } = errorbars[k];
+      if (i < N) el.style.translate = `${curShift[i]}px 0`;
+    }
+    for (let k = 0; k < annotations.length; k++) {
+      const { el, m } = annotations[k];
+      if (m < N) el.style.translate = `${curShift[m]}px 0`;
     }
     // Elements the page draws in a model's column (comparison.js: the open
     // model's band) widen and move with its bar.
@@ -678,34 +821,31 @@ function attachBarHoverHighlight(chartEl) {
   }
 
   // Bold the xtick + score label of the column the cursor sits inside.
-  function updateBold(insideBar, N) {
+  function updateBold(insideBar, got) {
     if ((insideBar && insideBar.el) === currentBoldBar) return;
     chartEl.querySelectorAll(".bar-hover-bold").forEach((el) =>
       el.classList.remove("bar-hover-bold"));
     if (insideBar) {
-      const xt = [...chartEl.querySelectorAll(".xtick")].find((el, i) => tickColumn(el, i) === insideBar.modelIdx);
-      if (xt) xt.classList.add("bar-hover-bold");
-      const annPerModel = annotationsPerModel(chartEl, N);
-      if (annPerModel > 0) {
-        const annIdx = annPerModel === 1
+      const xt = got.xticks.find((x) => x.m === insideBar.modelIdx);
+      if (xt) xt.el.classList.add("bar-hover-bold");
+      if (got.annPerModel > 0) {
+        const annIdx = got.annPerModel === 1
           ? insideBar.modelIdx
-          : insideBar.modelIdx * annPerModel + Math.min(insideBar.traceIdx, annPerModel - 1);
-        const an = [...chartEl.querySelectorAll(".annotation")]
-          .find((el, j) => +(el.getAttribute("data-index") ?? j) === annIdx);
-        if (an) an.classList.add("bar-hover-bold");
+          : insideBar.modelIdx * got.annPerModel + Math.min(insideBar.traceIdx, got.annPerModel - 1);
+        const an = got.annotations.find((a) => a.rawIdx === annIdx);
+        if (an) an.el.classList.add("bar-hover-bold");
       }
     }
     currentBoldBar = insideBar ? insideBar.el : null;
   }
 
   // Drop all inline transforms so elements return to their natural geometry.
-  function clearInline(bars) {
-    bars.forEach((b) => { b.el.style.scale = ""; b.el.style.translate = ""; });
-    chartEl.querySelectorAll(".imagelayer image").forEach((el) => {
-      el.style.scale = ""; el.style.translate = "";
-    });
-    AUX_SELECTORS.forEach((sel) =>
-      chartEl.querySelectorAll(sel).forEach((el) => { el.style.translate = ""; }));
+  function clearInline(got) {
+    for (const b of got.bars) { b.el.style.scale = ""; b.el.style.translate = ""; }
+    for (const el of got.logos) { el.style.scale = ""; el.style.translate = ""; }
+    for (const x of got.xticks) x.el.style.translate = "";
+    for (const e of got.errorbars) e.el.style.translate = "";
+    for (const a of got.annotations) a.el.style.translate = "";
     for (const { el } of chartEl._barFollowers?.() || []) { el.style.scale = ""; el.style.translate = ""; }
   }
 
@@ -751,12 +891,12 @@ function attachBarHoverHighlight(chartEl) {
       curShift[i] += a * (targets.shift[i] - curShift[i]);
       maxRes = Math.max(maxRes, Math.abs(targets.shift[i] - curShift[i]));
     }
-    paint(bars, N);
+    paint(got);
     setDrawnBar(pointer.active ? drawnBarAt(bars, pointer.x, pointer.y) : null);
 
     if (pointer.active) {
       chartEl.classList.add("hover-active");
-      updateBold(drawnBar, N);
+      updateBold(drawnBar, got);
     }
 
     if (maxRes < EMA_SETTLE && !pop) {
@@ -765,12 +905,12 @@ function attachBarHoverHighlight(chartEl) {
       for (let i = 0; i < N; i++) { curScale[i] = targets.scale[i]; curShift[i] = targets.shift[i]; }
       lastT = null;
       if (pointer.active) {
-        paint(bars, N);   // rest at the hover pose; idle until the next move
+        paint(got);   // rest at the hover pose; idle until the next move
         setDrawnBar(drawnBarAt(bars, pointer.x, pointer.y));
-        updateBold(drawnBar, N);
+        updateBold(drawnBar, got);
       } else {
         setDrawnBar(null);
-        clearInline(bars);
+        clearInline(got);
         chartEl.querySelectorAll(".bar-hover-bold").forEach((el) =>
           el.classList.remove("bar-hover-bold"));
         chartEl.classList.remove("hover-active");
@@ -793,9 +933,23 @@ function attachBarHoverHighlight(chartEl) {
     if (!curScale || (!pointer.active && rafId === null)) return;   // at rest
     const got = gatherBars();
     if (!got || got.N !== stateN) return;
-    paint(got.bars, got.N);
+    paint(got);
     currentBoldBar = null;   // the rebuilt score label lost its bold
     ensureLoop();
+  };
+
+  chartEl._resetBarHover = () => {
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+    lastT = null;
+    pop = null;
+    currentBoldBar = null;
+    drawnBar = null;
+    if (curScale) curScale.fill(1);
+    if (curShift) curShift.fill(0);
+    const cache = chartEl._barDomCache;
+    if (cache) clearInline(cache);
+    chartEl.querySelectorAll(".bar-hover-bold").forEach((el) => el.classList.remove("bar-hover-bold"));
+    chartEl.classList.remove("hover-active");
   };
 
   /** A click (or tap) on the bar of model column `col`: its pop. */
@@ -1055,9 +1209,10 @@ function attachScatterHoverHighlight(chartEl) {
     // scale relaxes the self-reference across frames; it converges and is
     // bounded by SCATTER_PEAK_SCALE, giving a slightly "magnetic" grow.
     const W = new Float64Array(N), S = new Float64Array(N), R = new Float64Array(N);
+    const reduced = REDUCED_MOTION.matches;
     for (let i = 0; i < N; i++) {
       const m = list[i];
-      if (pointer.active) {
+      if (pointer.active && !reduced) {
         const dcRest = Math.hypot(pointer.x - m.cx, pointer.y - m.cy);
         W[i] = 1 / (1 + (dcRest / sprDenom) ** 2);
         const dcCur = Math.hypot(pointer.x - (m.cx + dispX[i]), pointer.y - (m.cy + dispY[i]));
@@ -1158,28 +1313,177 @@ function attachScatterHoverHighlight(chartEl) {
   });
 }
 
-/** Plotly.newPlot + register hover handlers. Bar traces animate from y=0
- *  to their target values on each render (debounced). Horizontal bars
- *  (orientation "h", the comparison pages on narrow screens) grow along x
- *  instead and skip the column hover effects, which assume vertical bars
- *  (touch screens don't hover anyway). */
+// Bind Plotly's EventEmitter callbacks once per chart element and forward to
+// mutable slots, so Plotly.react never stacks duplicate listeners across renders.
+function ensurePlotEventDispatchers(chartEl) {
+  if (chartEl._plotEventsBound || typeof chartEl.on !== "function") return;
+  chartEl._plotEventsBound = true;
+  chartEl.on("plotly_hover", (d) => chartEl._cbHover?.(d));
+  chartEl.on("plotly_click", (d) => chartEl._cbClick?.(d));
+  chartEl.on("plotly_unhover", (d) => chartEl._cbUnhover?.(d));
+  chartEl.on("plotly_afterplot", () => {
+    chartEl._cbLineAfterplot?.();
+    chartEl._cbBarRecapture?.();
+  });
+}
+
+/** Collect the already-drawn bar paths, error bars, and score annotations so
+ *  the grow-up animation can drive them purely with CSS scale/translate/opacity
+ *  (zero Plotly.update calls per frame). Returns { apply(p1, e1, e2), clean() }
+ *  or null if the axis isn't ready yet. */
+function buildBarAnimDrivers(chartEl, traces, barIndices, horizontal, vk, errKey, annotationsTarget, annAnim) {
+  const fl = chartEl._fullLayout;
+  const axis = horizontal ? fl?.xaxis : fl?.yaxis;
+  if (!axis || typeof axis.c2p !== "function") return null;
+
+  const barItems = [];
+  const errItems = [];
+  const traceGroups = chartEl.querySelectorAll(".barlayer .trace.bars");
+  traceGroups.forEach((trEl, gIdx) => {
+    const traceIdx = barIndices[gIdx];
+    const trace = traceIdx != null ? traces[traceIdx] : null;
+    if (!trace) return;
+    const vals = trace[vk] || [];
+    const err = trace[errKey];
+    const hiArr = err?.array || null;
+    const loArr = err?.arrayminus || hiArr;
+
+    trEl.querySelectorAll(".points path").forEach((el, j) => {
+      const idx = el.__data__?.i ?? j;
+      const val = vals[idx];
+      if (val == null || !Number.isFinite(val)) return;
+      el.style.transformBox = "fill-box";
+      el.style.transformOrigin = horizontal
+        ? (val < 0 ? "100% 50%" : "0% 50%")
+        : (val < 0 ? "50% 0%" : "50% 100%");
+      barItems.push(el);
+    });
+
+    if (hiArr) {
+      trEl.querySelectorAll(".errorbar").forEach((g, j) => {
+        const idx = g.__data__?.i ?? j;
+        const val = vals[idx];
+        const hi = hiArr[idx] || 0;
+        const lo = (loArr ? loArr[idx] : hi) || 0;
+        if (val == null || !Number.isFinite(val) || hi + lo <= 0) return;
+        const tipPct = horizontal
+          ? (lo / (hi + lo)) * 100
+          : (hi / (hi + lo)) * 100;
+        g.style.transformBox = "fill-box";
+        g.style.transformOrigin = horizontal ? `${tipPct}% 50%` : `50% ${tipPct}%`;
+        errItems.push({ el: g, val, pFinal: axis.c2p(val) });
+      });
+    }
+  });
+
+  const annItems = [];
+  if (annotationsTarget.length) {
+    chartEl.querySelectorAll(".infolayer .annotation").forEach((el, j) => {
+      const rawIdx = el.getAttribute("data-index");
+      const idx = rawIdx == null ? j : +rawIdx;
+      const a = annotationsTarget[idx];
+      if (!a) return;
+      const meta = annAnim && annAnim[idx];
+      const finalPos = meta ? (meta.score + meta.se) : (typeof a[vk] === "number" ? a[vk] : null);
+      if (finalPos == null || !Number.isFinite(finalPos)) return;
+      annItems.push({
+        el,
+        score: meta ? meta.score : finalPos,
+        se: meta ? meta.se : 0,
+        pFinal: axis.c2p(finalPos),
+      });
+    });
+  }
+
+  function apply(p1, e1, e2) {
+    const barScale = horizontal ? `${e1} 1` : `1 ${e1}`;
+    for (let i = 0; i < barItems.length; i++) {
+      barItems[i].style.scale = barScale;
+    }
+    if (errItems.length) {
+      const showErr = e2 > 0;
+      const errScale = horizontal ? `${e2} 1` : `1 ${e2}`;
+      const errOp = showErr ? String(Math.min(1, e2 * 5)) : "0";
+      for (let i = 0; i < errItems.length; i++) {
+        const item = errItems[i];
+        item.el.style.opacity = errOp;
+        if (showErr) {
+          const delta = axis.c2p(item.val * e1) - item.pFinal;
+          item.el.style.translate = horizontal ? `${delta}px 0` : `0 ${delta}px`;
+          item.el.style.scale = errScale;
+        }
+      }
+    }
+    const opStr = String(p1);
+    for (let i = 0; i < annItems.length; i++) {
+      const item = annItems[i];
+      const delta = axis.c2p(item.score * e1 + item.se * e2) - item.pFinal;
+      item.el.style.translate = horizontal ? `${delta}px 0` : `0 ${delta}px`;
+      item.el.style.opacity = opStr;
+    }
+  }
+
+  function clean() {
+    for (let i = 0; i < barItems.length; i++) {
+      const s = barItems[i].style;
+      s.scale = ""; s.transformOrigin = ""; s.transformBox = "";
+    }
+    for (let i = 0; i < errItems.length; i++) {
+      const s = errItems[i].el.style;
+      s.scale = ""; s.translate = ""; s.opacity = ""; s.transformOrigin = ""; s.transformBox = "";
+    }
+    for (let i = 0; i < annItems.length; i++) {
+      const s = annItems[i].el.style;
+      s.translate = ""; s.opacity = "";
+    }
+  }
+
+  function isConnected() {
+    if (barItems.length && !barItems[0].isConnected) return false;
+    if (annItems.length && !annItems[0].el.isConnected) return false;
+    return true;
+  }
+
+  return { apply, clean, isConnected, hasErr: errItems.length > 0 };
+}
+
+/** Plotly.react (or newPlot on first draw) + register hover handlers. Bar traces
+ *  animate from y=0 to their target values via lightweight SVG transforms
+ *  (debounced). Horizontal bars (orientation "h", the comparison pages on narrow
+ *  screens) grow along x instead and skip the column hover effects, which assume
+ *  vertical bars (touch screens don't hover anyway). Returns Plotly's draw
+ *  promise. */
 export function plotChart(traces, layout, config, onHover, onUnhover) {
   const now = Date.now();
   const barIndices = [];
   traces.forEach((t, i) => { if (t.type === "bar") barIndices.push(i); });
   const horizontal = barIndices.some((i) => traces[i].orientation === "h");
   const vk = horizontal ? "x" : "y";   // the axis the bar values run along
-  const shouldAnimate = barIndices.length > 0 && (now - lastPlotTime) > BAR_ANIM_DEBOUNCE;
+  const shouldAnimate = !REDUCED_MOTION.matches && barIndices.length > 0 && (now - lastPlotTime) > BAR_ANIM_DEBOUNCE;
   lastPlotTime = now;
   const animId = ++currentAnim;   // invalidate any in-flight animation
 
   // Pull the annotation animation metadata off the layout before handing it
   // to Plotly (which would otherwise warn about an unknown key).
   const annAnim = layout._annAnim || null;
-  const plotLayout = Object.assign({}, layout);
+  const plotLayout = Object.assign({}, layout, { datarevision: ++plotRevision });
   delete plotLayout._annAnim;
 
   const chartEl = document.getElementById("chart");
+  // Clean up any leftover inline styles from an interrupted grow-up or hover
+  // before Plotly.react reuses existing SVG nodes.
+  chartEl._cleanBarAnim?.();
+  chartEl._cleanBarAnim = null;
+  chartEl._resetBarHover?.();
+  chartEl._barDomCache = null;
+  // Reset scatter image tags/transforms so Plotly.react updates re-snapshot
+  // fresh resting marker coordinates on the next hover frame.
+  chartEl.querySelectorAll(".imagelayer image").forEach((img) => {
+    img._scatterTagged = false;
+    img.style.scale = "";
+    img.style.translate = "";
+  });
+
   // Scatter-mode flag: lets style.css swap the logo transform-origin from
   // bottom-centre (bar-mode default, where logos sit at the chart floor)
   // to centre (scatter, where the logo is the data marker itself).
@@ -1202,181 +1506,123 @@ export function plotChart(traces, layout, config, onHover, onUnhover) {
   // Set while the bars grow (recaptureOnRedraw must not measure them then).
   chartEl._barAnimating = shouldAnimate;
 
+  // Wire mutable event slots BEFORE Plotly.react so synchronous plotly_afterplot
+  // callbacks see the new render's handlers (and never stack duplicate listeners).
+  const compositeScatter = isScatterMode && !!chartEl._scatterImageMap;
+  if (compositeScatter) {
+    chartEl._scatterOnHover = onHover || null;
+    chartEl._scatterOnUnhover = onUnhover || null;
+    chartEl._cbHover = null;
+    chartEl._cbClick = null;
+    chartEl._cbUnhover = null;
+  } else {
+    chartEl._cbHover = onHover || null;
+    chartEl._cbClick = onHover && barIndices.length ? onHover : null;
+    chartEl._cbUnhover = onUnhover || null;
+  }
+  chartEl._cbLineAfterplot = isLineMode
+    ? () => { widenLineModeClip(chartEl); applyLegendTitleGap(chartEl); }
+    : null;
+  chartEl._cbBarRecapture = barIndices.length && !horizontal
+    ? () => {
+        if (chartEl._barAnimating || chartEl._skipBarRecapture) return;
+        applySquircleBars(chartEl);
+        captureNaturalRects(chartEl);
+        chartEl._barHoverRedrawn?.();
+      }
+    : null;
+
+  // Reuse the existing Plotly instance when present (3-5x faster than newPlot,
+  // preserves modebar and image caches); fall back to newPlot on first draw.
+  const draw = chartEl._fullLayout
+    ? Plotly.react("chart", traces, plotLayout, config)
+    : Plotly.newPlot("chart", traces, plotLayout, config);
+  ensurePlotEventDispatchers(chartEl);
+
+  if (barIndices.length && !horizontal) attachBarHoverHighlight(chartEl);
+  if (isScatterMode) attachScatterHoverHighlight(chartEl);
+
   if (!shouldAnimate) {
-    Plotly.newPlot("chart", traces, plotLayout, config).then(() => {
+    liftBarsAndLogos(chartEl);
+    applyLegendTitleGap(chartEl);
+    if (isLineMode) widenLineModeClip(chartEl);
+    draw.then(() => {
+      if (animId !== currentAnim) return;
       liftBarsAndLogos(chartEl);
       if (isLineMode) widenLineModeClip(chartEl);
       applyLegendTitleGap(chartEl);
-      // Bars are at full height immediately (no grow-up). Capture their
-      // natural geometry now so the hover handler has a stable cache from
-      // the first mousemove.
       if (barIndices.length && !horizontal) captureNaturalRects(chartEl);
     });
-    liftBarsAndLogos(chartEl);
-    applyLegendTitleGap(chartEl);
-    if (isLineMode) {
-      widenLineModeClip(chartEl);
-      // Responsive resizes rebuild the clip rect (and legend transforms) at
-      // new dimensions — the afterplot event fires on every redraw, so
-      // re-apply there. newPlot purges previous listeners, so this doesn't
-      // stack across renders.
-      chartEl.on("plotly_afterplot", () => {
-        widenLineModeClip(chartEl);
-        applyLegendTitleGap(chartEl);
-      });
-    }
-    // Composite scatter (single trace + _scatterImageMap) drives its tooltip
-    // from chart.js's own paint-order hit-test, so the tooltip, magnify, and
-    // bring-to-front all agree and honour the live z-order. Every other mode
-    // (bars, grouped scatter) uses Plotly's hover as before.
-    const compositeScatter = isScatterMode && !!chartEl._scatterImageMap;
-    if (compositeScatter) {
-      chartEl._scatterOnHover = onHover || null;
-      chartEl._scatterOnUnhover = onUnhover || null;
-    } else {
-      if (onHover) {
-        chartEl.on("plotly_hover", onHover);
-        // A tap on a touch screen makes Plotly compute the hover point but
-        // emit only plotly_click (no hover): show the tooltip from that.
-        if (barIndices.length) chartEl.on("plotly_click", onHover);
-      }
-      if (onUnhover) chartEl.on("plotly_unhover", onUnhover);
-    }
-    if (barIndices.length && !horizontal) {
-      attachBarHoverHighlight(chartEl);
-      recaptureOnRedraw(chartEl);
-    }
-    if (isScatterMode) attachScatterHoverHighlight(chartEl);
-    return;
+    return draw;
   }
 
-  // Build starting traces with the values at 0 (and zeroed error bars) for
-  // bar traces.
   const errKey = "error_" + vk;
-  const startTraces = traces.map((t) => {
-    if (t.type !== "bar") return t;
-    const start = Object.assign({}, t, { [vk]: t[vk].map(() => 0) });
-    if (t[errKey] && t[errKey].array) {
-      start[errKey] = Object.assign({}, t[errKey],
-        { array: t[errKey].array.map(() => 0) });
-    }
-    return start;
-  });
-
-  // Start annotations at y=0 (sitting on the floor) with opacity 0; they'll
-  // ride up and fade in alongside the bars during phase 1.
   const annotationsTarget = plotLayout.annotations || [];
-  const startLayout = Object.assign({}, plotLayout);
-  if (annotationsTarget.length) {
-    startLayout.annotations = annotationsTarget.map(
-      (a) => Object.assign({}, a, { [vk]: 0, opacity: 0 }));
-  }
-
-  Plotly.newPlot("chart", startTraces, startLayout, config).then(
-    () => liftBarsAndLogos(chartEl));
   liftBarsAndLogos(chartEl);
-  if (onHover) {
-    chartEl.on("plotly_hover", onHover);
-    chartEl.on("plotly_click", onHover);   // taps (see the static path)
-  }
-  if (onUnhover) chartEl.on("plotly_unhover", onUnhover);
-  if (!horizontal) {
-    attachBarHoverHighlight(chartEl);
-    recaptureOnRedraw(chartEl);
+  let lastP1 = 0, lastE1 = 0, lastE2 = 0;
+  let drivers = buildBarAnimDrivers(chartEl, traces, barIndices, horizontal, vk, errKey, annotationsTarget, annAnim);
+  if (drivers) {
+    drivers.apply(0, 0, 0);
+    chartEl._cleanBarAnim = drivers.clean;
   }
 
-  const barYTargets = barIndices.map((i) => traces[i][vk]);
-  // Indices (into barIndices) of bar traces that actually carry error bars,
-  // along with the target arrays — precomputed for the phase-2 loop.
-  const errBarIdx = [], errBarTargets = [];
-  barIndices.forEach((traceIdx) => {
-    if (traces[traceIdx][errKey] && traces[traceIdx][errKey].array) {
-      errBarIdx.push(traceIdx);
-      errBarTargets.push(traces[traceIdx][errKey].array);
+  draw.then(() => {
+    if (animId !== currentAnim) return;
+    liftBarsAndLogos(chartEl);
+    if (chartEl._barAnimating && (!drivers || !drivers.isConnected())) {
+      drivers = buildBarAnimDrivers(chartEl, traces, barIndices, horizontal, vk, errKey, annotationsTarget, annAnim);
+      if (drivers) {
+        drivers.apply(lastP1, lastE1, lastE2);
+        chartEl._cleanBarAnim = drivers.clean;
+      }
     }
   });
 
-  const hasErrBars = errBarIdx.length > 0;
+  const hasErrBars = barIndices.some((i) => traces[i][errKey] && traces[i][errKey].array);
   const phase2StartOffset = BAR_ANIM_DURATION - PHASE_OVERLAP;
   const totalDuration = hasErrBars
     ? phase2StartOffset + ERR_ANIM_DURATION
     : BAR_ANIM_DURATION;
 
   let animStart = null;
-  let barsAtTarget = false;   // a frame has drawn the bars at e1 = 1
   function tick(t) {
     if (animId !== currentAnim) return;   // a newer render took over
+    if (!drivers || !drivers.isConnected()) {
+      drivers = buildBarAnimDrivers(chartEl, traces, barIndices, horizontal, vk, errKey, annotationsTarget, annAnim);
+      if (drivers) chartEl._cleanBarAnim = drivers.clean;
+    }
     if (animStart === null) animStart = t;
     const elapsed = t - animStart;
 
-    const p1 = Math.min(1, elapsed / BAR_ANIM_DURATION);
-    const e1 = easeOutCubic(p1);
-    const p2 = hasErrBars
-      ? Math.max(0, Math.min(1, (elapsed - phase2StartOffset) / ERR_ANIM_DURATION))
-      : 0;
-    const e2 = easeOutCubic(p2);
-
-    // Build a single trace update covering whichever phases are active.
-    // During the overlap, both `y` and `error_y.array` ride in the same call.
-    // Assumes errBarIdx === barIndices when both are active — true here, since
-    // each chart's bar traces either all carry error bars or none do.
-    const traceUpdate = {};
-    let traceIdx = null;
-    // Bars are written every frame until one has drawn them at e1 = 1, their
-    // exact targets — not only while elapsed ≤ BAR_ANIM_DURATION: a frame
-    // arriving late (a long task, a hidden tab) would otherwise leave them
-    // at the fraction the last on-time frame drew.
-    if (!barsAtTarget) {
-      traceUpdate[vk] = barYTargets.map((arr) => arr.map((v) => v == null ? null : v * e1));
-      traceIdx = barIndices;
-      barsAtTarget = p1 >= 1;
-    }
-    if (hasErrBars && elapsed >= phase2StartOffset) {
-      traceUpdate[errKey + ".array"] = errBarTargets.map(
-        (arr) => arr.map((v) => v == null ? 0 : v * e2));
-      if (traceIdx === null) traceIdx = errBarIdx;
-    }
-
-    // Annotations — y = score*e1 + se*e2 tracks the (bar + error-bar) top.
-    let layoutUpdate = null;
-    if (annotationsTarget.length) {
-      const newAnnotations = annotationsTarget.map((a, i) => {
-        const meta = annAnim && annAnim[i];
-        let pos;
-        if (meta) pos = meta.score * e1 + meta.se * e2;
-        else pos = typeof a[vk] === "number" ? a[vk] * e1 : a[vk];
-        return Object.assign({}, a, { [vk]: pos, opacity: p1 });
-      });
-      layoutUpdate = { annotations: newAnnotations };
-    }
-
-    // One Plotly call per frame so Firefox does a single render pass.
-    const hasTrace = traceIdx !== null;
-    if (hasTrace && layoutUpdate) {
-      Plotly.update("chart", traceUpdate, layoutUpdate, traceIdx);
-    } else if (hasTrace) {
-      Plotly.restyle("chart", traceUpdate, traceIdx);
-    } else if (layoutUpdate) {
-      Plotly.relayout("chart", layoutUpdate);
-    }
-
     if (elapsed < totalDuration) {
+      if (drivers) {
+        const p1 = Math.min(1, elapsed / BAR_ANIM_DURATION);
+        const e1 = easeOutCubic(p1);
+        const p2 = hasErrBars
+          ? Math.max(0, Math.min(1, (elapsed - phase2StartOffset) / ERR_ANIM_DURATION))
+          : 0;
+        const e2 = easeOutCubic(p2);
+        lastP1 = p1; lastE1 = e1; lastE2 = e2;
+        drivers.apply(p1, e1, e2);
+      }
       requestAnimationFrame(tick);
     } else {
-      // Grow-up done. Capture the natural rects right now, while the
-      // bars are at their final geometry and (if the user happened to
-      // mouse over during the animation) any inline CSS gets cleared
-      // briefly inside the capture function. After this point the hover
-      // handler has a locked, correct cache.
+      // Grow-up done. Clear animation transforms so elements sit at their
+      // exact resting Plotly geometry, then capture natural rects for hover.
+      if (drivers) drivers.clean();
+      chartEl._cleanBarAnim = null;
       chartEl._barAnimating = false;
-      if (!horizontal) captureNaturalRects(chartEl);
+      if (!horizontal) {
+        captureNaturalRects(chartEl);
+        chartEl._barHoverRedrawn?.();
+      }
     }
   }
 
-  // Defer one frame so the y=0 start state is painted before we begin
-  // interpolating — without this, Firefox can skip the first paint and
-  // appear to jump straight to the target.
-  requestAnimationFrame(() => requestAnimationFrame(tick));
+  // Start interpolating on the next frame (the initial scale=0 state is
+  // already applied synchronously above so frame 0 paints cleanly).
+  requestAnimationFrame(tick);
+  return draw;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1397,7 +1643,7 @@ export function computeTickAngle(labels, slotPx = null) {
   try {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
-    ctx.font = fontSize + "px Inter, system-ui, sans-serif";
+    ctx.font = fontSize + "px 'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif";
     labelWidth = Math.max(...labels.map((l) => ctx.measureText(l).width));
   } catch (_) {
     labelWidth = Math.max(...labels.map((l) => l.length)) * fontSize * 0.55;
