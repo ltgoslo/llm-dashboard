@@ -211,10 +211,11 @@ export function createSwing(el, {
 // ── Folding ───────────────────────────────────────────────────────────
 // A <details> (the About panel, the chart's description, the task
 // descriptions, the examples' reasoning and other responses) and a section
-// (the Tasks and Models cards) fold away and unfold to their height. The
-// box's height is animated between the heights of its two states, each
-// measured as laid out, not to `auto` (which only Chromium animates); its
-// content stays laid out whole, cut off at the box's bottom as it moves.
+// (the Tasks and Models sections, on a phone) fold away and unfold to their
+// height. The box's height is animated between the heights of its two
+// states, each measured as laid out, not to `auto` (which only Chromium
+// animates); its content stays laid out whole, cut off at the box's bottom
+// as it moves.
 // A <details> opens and closes as ever, `open`, toggle event and chevron
 // at once: the class fold-closing keeps the content of one closing shown
 // until the motion ends (style.css).

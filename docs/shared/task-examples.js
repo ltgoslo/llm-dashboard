@@ -300,8 +300,8 @@ function responseBox(x, id, i, model, opts) {
   return box;
 }
 
-/** Every other model's grade of its response to example `i`, its name a
- *  link that unfolds the response and its assessment (`open`: the models
+/** Every other model's grade of its response to example `i`, its row
+ *  unfolding the response and its assessment (`open`: the models
  *  unfolded, kept from example to example). */
 function othersPart(x, i, open) {
   const sec = el("div", "tx-others");
@@ -313,7 +313,7 @@ function othersPart(x, i, open) {
     const dot = el("span", "tx-dot");
     dot.style.backgroundColor = o.color;
     const name = el("span", "tx-other-name");
-    name.append(dot, el("span", "tx-other-title link-text", o.name));
+    name.append(dot, el("span", "tx-other-title", o.name));
     sum.append(name, gradePips(p), el("span", "tx-other-grade", p == null ? "–" : String(p)));
     sum.title = p == null ? o.name : `${o.name}: ${p} of 5`;
     const body = el("div", "tx-other-body");

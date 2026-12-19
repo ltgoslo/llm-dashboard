@@ -19,7 +19,7 @@ import {
 import {
   makePlotlyConfig, getPlotlyLayout, plotChart,
   computeTickAngle, computeAnnotationFontSize, computeYRange,
-  makeYAxis, makeErrorY, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft, measureYNamesMarginLeft,
+  makeYAxis, makeErrorY, CHART_FONT_PX, Y_TICK_FONT, X_TICK_FONT, axisTitleSpec, measureYAxisMarginLeft, measureYNamesMarginLeft,
   hexToRgb, holdBarAnimation, refreshBarHover, tabularText, textWidth,
 } from "./chart.js";
 import {
@@ -32,7 +32,7 @@ import {
   restoreCheckedTasksFromSelection, syncTaskControlsFromState,
 } from "./selection.js";
 import {
-  PHONE_SCREEN, initModuleToggles, initChartJump, buildTaskPicker, syncTaskPicker, attachInfoCard,
+  PHONE_SCREEN, initSectionFolds, initChartJump, buildTaskPicker, syncTaskPicker, attachInfoCard,
   setGroupCheckbox, shortUrl,
 } from "./pickers.js";
 import { setBarPan, revealBar, refreshBarPan } from "./bar-pan.js";
@@ -342,7 +342,7 @@ export async function initComparison(config) {
     bindEventListeners();
     buildTaskPicker({ onChange: () => onTaskCheckboxChange(renderChart) });
     buildModelPicker();
-    initModuleToggles();
+    initSectionFolds();
     initChartJump();
     buildSettingsToggle();
     attachControlTooltips();
@@ -1087,8 +1087,8 @@ function computeOrgXPositions(modelNames) {
 // ─────────────────────────────────────────────────────────────
 // The models by category (Norwegian / multilingual) and organization, one
 // toggle chip per model, smallest first. The picker lists the models the
-// size range and the fully-open filter let into the chart; "Show N more"
-// adds the others, faded, as does a search that matches them. The bulk
+// size range and the fully-open filter let into the chart; a search lists
+// the others that match it too, faded. The bulk
 // toggles — Select all / none, an organization's or a category's checkbox —
 // act on the chips listed.
 
@@ -1096,8 +1096,6 @@ const MODEL_CATEGORIES = [
   ["norwegian", "Norwegian language models"],
   ["multilingual", "Multilingual & non-Norwegian language models"],
 ];
-// Whether the models outside the filters are listed too ("Show N more").
-let showAllModels = false;
 // The words of the model search, lowercased ([] = no search).
 let modelSearchWords = [];
 
@@ -1126,18 +1124,6 @@ function sizeRangeText() {
   if (hi) return `up to ${currentSizeMax}B`;
   if (lo) return `from ${currentSizeMin}B`;
   return "";
-}
-
-/** The models the filters leave out, as a phrase completing "Show 12 more
- *  models …": "outside 8–20B", "larger than 20B", "smaller than 8B", each
- *  "… or not fully open" with the fully-open filter on. */
-function filteredOutPhrase() {
-  const lo = sizeFilterOn && currentSizeMin > CFG.sizeRangeMin;
-  const hi = sizeFilterOn && currentSizeMax < CFG.sizeRangeMax;
-  const size = lo && hi ? `outside ${currentSizeMin}–${currentSizeMax}B`
-    : hi ? `larger than ${currentSizeMax}B`
-    : lo ? `smaller than ${currentSizeMin}B` : "";
-  return [size, fullyOpenOnly ? "not fully open" : ""].filter(Boolean).join(" or ");
 }
 
 /** Why model `m` isn't in the chart although it may be selected, or "". */
@@ -1279,34 +1265,27 @@ function buildModelPicker() {
     modelSearchWords = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
     syncModelPicker();
   });
-  document.getElementById("model-show-more")?.addEventListener("click", () => {
-    showAllModels = !showAllModels;
-    syncModelPicker();
-  });
 }
 
 let lastModelPickerSig = "";
 
-/** Show the selection, the filters and the search in the model picker and
- *  its section header. */
+/** Show the selection, the filters and the search in the model picker. */
 function syncModelPicker() {
   const root = document.getElementById("model-picker");
   if (!root) return;
   const sig = [
     sizeFilterOn ? 1 : 0, currentSizeMin, currentSizeMax,
-    fullyOpenOnly ? 1 : 0, showAllModels ? 1 : 0,
+    fullyOpenOnly ? 1 : 0,
     modelSearchWords.join("\0"),
     [...checkedModels].sort().join(","),
   ].join("|");
   if (sig === lastModelPickerSig) return;
   lastModelPickerSig = sig;
   const searching = modelSearchWords.length > 0;
-  let outside = 0;
   for (const chip of root.querySelectorAll(".model-chip")) {
     const m = chip.dataset.model;
     const inFilters = isModelInSizeRange(m);
-    if (!inFilters) outside++;
-    chip.hidden = searching ? !matchesModelSearch(m) : !(inFilters || showAllModels);
+    chip.hidden = searching ? !matchesModelSearch(m) : !inFilters;
     chip.classList.toggle("filtered-out", !inFilters);
     chip.setAttribute("aria-pressed", String(checkedModels.has(m)));
   }
@@ -1320,25 +1299,12 @@ function syncModelPicker() {
   let listedCount = 0;
   for (const section of root.querySelectorAll(".model-cat")) listedCount += groupState(section, ".model-cat-header input");
 
-  const summary = document.getElementById("model-summary");
-  if (summary) summary.textContent = `${getModelList().length} in the chart`;
-
   const empty = document.getElementById("model-picker-empty");
   if (empty) {
     empty.hidden = listedCount > 0;
     const range = sizeRangeText();
     empty.textContent = searching ? "No model matches the search"
       : `No ${fullyOpenOnly ? "fully-open " : ""}model${range ? ` within the size range (${range})` : ""}`;
-  }
-
-  const more = document.getElementById("model-show-more");
-  if (more) {
-    more.hidden = searching || outside === 0;
-    const reason = filteredOutPhrase();
-    more.textContent = showAllModels
-      ? `Hide the models ${reason}`
-      : `Show ${outside} more ${outside === 1 ? "model" : "models"} ${reason}`;
-    more.setAttribute("aria-expanded", String(showAllModels));
   }
 }
 
@@ -2778,7 +2744,7 @@ let barYLabelPx = 0;        // the column's width, as last drawn
 // plot needs only this much room below it.
 const BAR_BARE_MARGIN_B = 16;
 let barNamesShown = true;   // as last drawn (a resize may change it)
-const TICK_FONT_SIZE = 13;
+const TICK_FONT_SIZE = CHART_FONT_PX;   // the names under the bars (the layout's font)
 
 /** Rendered width (px) of each label in the chart's tick font: a name, or
  *  with `tabular` a number, set in tabular figures (tabularText). */
@@ -2799,12 +2765,12 @@ function measureLabels(labels, fontSize = TICK_FONT_SIZE, weight = 400, tabular 
 // the phone block of style.css (full-width chart box). The rows are all as
 // tall as a name on two lines needs (wrapRowLabels), so a long name keeps
 // clear of its neighbours and the bars keep one rhythm.
-const ROW_PX = 32;              // height of one model's row
-const ROW_BAR_PX = 22;          // a bar's thickness
-const ROW_LABEL_FONT = 12;      // model names on the left axis
+const ROW_PX = 36;              // height of one model's row (a two-line name at ROW_LABEL_FONT and room to its neighbours)
+const ROW_BAR_PX = 24;          // a bar's thickness
+const ROW_LABEL_FONT = CHART_FONT_PX;   // model names on the left axis, and the scores
 const ROW_LABEL_WEIGHT = 500;
 const ROW_LABEL_GAP_PX = 8;     // between a name and its bar
-const ROW_VALUE_LABEL_PX = 40;  // room for a value label past a bar's end
+const ROW_VALUE_LABEL_PX = 44;  // room for a value label past a bar's end (five figures and the gap)
 const ROW_GRID_COLOR = "#e9ecf0";   // the value axis's gridlines: lighter than a wide chart's,
 const ROW_ZERO_COLOR = "#d6dee7";   // and its zero line (z-scores) lighter than desktop's #cbd4df
 const ROW_NAMES_SHARE = 0.4;    // of the chart's width: a name wider than that wraps
@@ -3330,7 +3296,7 @@ function renderModelBarsHorizontal(modelNames, { values, ciValues, customdata })
   const plotWidth = Math.max(1, width - margin.l - margin.r);
   const xRange = rowValueRange(values, ciValues, plotWidth);
   const layout = getPlotlyLayout({
-    xaxis: { ...makeYAxis(xRange), gridcolor: ROW_GRID_COLOR, zerolinecolor: ROW_ZERO_COLOR, side: "top", tickfont: { size: 11, color: "#535d6a" } },
+    xaxis: { ...makeYAxis(xRange), gridcolor: ROW_GRID_COLOR, zerolinecolor: ROW_ZERO_COLOR, side: "top", tickfont: { ...Y_TICK_FONT } },
     yaxis: {
       range: [rows.length - 0.5, -0.5], tickvals: rows, ticktext,
       showgrid: false, automargin: false, ticks: "", ticklen: 0, ticklabelstandoff: ROW_LABEL_GAP_PX - 2,
@@ -3423,7 +3389,7 @@ function renderEmptyState(message) {
     annotations: [{
       text: narrow ? message.replace(/ – /, " –<br>") : message,
       xref: "paper", yref: "paper", x: 0.5, y: 0.5,
-      showarrow: false, font: { size: 15, color: "#535d6a" },
+      showarrow: false, font: { size: CHART_FONT_PX, color: "#535d6a" },
     }],
   });
   plotChart([], touchSafe(layout), plotlyConfig, null, hideTooltip);

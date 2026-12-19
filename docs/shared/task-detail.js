@@ -213,9 +213,7 @@ function buildRanking(d, onModel) {
     bar.style.left = Math.min(zero, x).toFixed(2) + "%";
     bar.style.width = Math.abs(x - zero).toFixed(2) + "%";
     track.append(bar);
-    const name = el("span", "tv-rank-name");
-    name.append(link ? el("span", "link-text", m.name) : m.name);
-    row.append(name, track, el("span", "tv-rank-value", m.text));
+    row.append(el("span", "tv-rank-name", m.name), track, el("span", "tv-rank-value", m.text));
     list.append(row);
   }
   sec.append(list);

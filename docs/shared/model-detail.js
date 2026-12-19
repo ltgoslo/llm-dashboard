@@ -228,14 +228,9 @@ function buildStrip(row, d) {
 function buildRow(row, d, refs, hooks) {
   const task = !!hooks.onTask;
   const r = el(task ? "button" : "div", "md-row" + (task ? " md-row-task" : ""));
-  // (The name's parts underlined, as links are, under the pointer: .link-text.)
   const name = el("span", "md-row-name");
-  name.append(el("span", "md-row-title link-text", row.name));
-  if (row.variant) {
-    const variant = el("span", "md-row-variant");
-    variant.append(el("span", "link-text", row.variant));
-    name.append(variant);
-  }
+  name.append(el("span", "md-row-title", row.name));
+  if (row.variant) name.append(el("span", "md-row-variant", row.variant));
   const { strip, me } = buildStrip(row, d);
   const value = el("span", "md-row-value");
   r.append(name, strip, value);

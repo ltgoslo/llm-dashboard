@@ -182,8 +182,21 @@ export function enhanceSelect(select, { tooltip = null } = {}) {
     if (active >= 0) items[active].li.scrollIntoView({ block: "nearest" });
   }
 
-  function position() {
+  /** The button's box as laid out: without the scale it may be drawn at
+   *  (pressed in, and growing back as it opens; a scale about its middle),
+   *  so the list lines up with the button at rest. */
+  function restingRect() {
     const r = root.getBoundingClientRect();
+    const t = getComputedStyle(root).transform;
+    const m = t && t !== "none" ? new DOMMatrixReadOnly(t) : null;
+    const sx = m?.a || 1, sy = m?.d || 1;
+    const w = r.width / sx, h = r.height / sy;
+    const left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
+    return { left, top, width: w, height: h, right: left + w, bottom: top + h };
+  }
+
+  function position() {
+    const r = restingRect();
     const gap = 5, edge = 8;
     list.style.minWidth = `${r.width}px`;
     list.style.maxHeight = "";

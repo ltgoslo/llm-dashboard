@@ -51,13 +51,17 @@ export function downloadJSON(data, filename) {
 /** Gridlines, on both axes. */
 export const GRID_COLOR = "#e2e8ef";
 
+/** Every text in a chart is in one size: the page's own text's (0.82rem),
+ *  in px (Plotly's unit). */
+export const CHART_FONT_PX = 13.12;
+
 /** The y-axis's tick labels. */
-export const Y_TICK_FONT = { size: 13.6, color: "#535d6a", weight: 500 };
+export const Y_TICK_FONT = { size: CHART_FONT_PX, color: "#535d6a", weight: 500 };
 /** Numeric x-axis tick labels (scatter & progress charts). */
-export const X_TICK_FONT = { size: 13, color: "#535d6a", weight: 500 };
+export const X_TICK_FONT = { size: CHART_FONT_PX, color: "#535d6a", weight: 500 };
 
 /** Axis titles, and other captions on the plot (progress.js's squeeze). */
-export const AXIS_TITLE_FONT = { size: 13, color: "#535d6a" };
+export const AXIS_TITLE_FONT = { size: CHART_FONT_PX, color: "#535d6a" };
 
 /** Uniform Oslo Mist styling for axis titles across scatter & progress charts. */
 export function axisTitleSpec(text) {
@@ -342,7 +346,7 @@ export function getPlotlyLayout(overrides) {
   const result = Object.assign({
     // Mirror the page's --font-sans & --fg (see shared/style.css) so chart text
     // matches the rest of the dashboard instead of Plotly's warm #444 default.
-    font: { family: "'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif", size: 13, color: "#161c24" },
+    font: { family: "'Mona Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif", size: CHART_FONT_PX, color: "#161c24" },
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
     margin: { l: 60, r: 20, t: 50, b: 80 },
@@ -351,8 +355,8 @@ export function getPlotlyLayout(overrides) {
   }, overrides);
   const axisDefaults = { showline: false, zeroline: false, gridcolor: GRID_COLOR };
   result.xaxis = Object.assign({ automargin: true }, axisDefaults, result.xaxis);
-  // Y-axis tick labels match .control-group label styling in shared/style.css:
-  // 0.85rem (≈13.6px), weight 500, --fg-muted colour (#535d6a).
+  // Y-axis tick labels: the chart's size (0.82rem, 13.12px), weight 500,
+  // in --fg-muted (#535d6a).
   result.yaxis = Object.assign({ tickfont: { ...Y_TICK_FONT } }, axisDefaults, result.yaxis);
   return result;
 }
@@ -1804,7 +1808,7 @@ export function computeTickAngle(labels, slotPx = null) {
   const chartEl = document.getElementById("chart");
   const margins = 80;
   const plotWidth = (chartEl ? chartEl.clientWidth : 1200) - margins;
-  const fontSize = 13;
+  const fontSize = CHART_FONT_PX;
   const fontHeight = fontSize * 1.2;
   let labelWidth;
   try {
@@ -1827,7 +1831,8 @@ export function computeTickAngle(labels, slotPx = null) {
   return -90;
 }
 
-/** Compute annotation font size that shrinks when labels get crowded. */
+/** The scores' size over the bars: the chart's, unless the bars are too
+ *  narrow for their scores (then a whole px that fits, down to 8). */
 export function computeAnnotationFontSize(totalPositions, chartWidth = null) {
   const chartEl = document.getElementById("chart");
   const margins = 80;
@@ -1835,7 +1840,7 @@ export function computeAnnotationFontSize(totalPositions, chartWidth = null) {
   const availablePerLabel = plotWidth / totalPositions;
   const maxChars = state.currentNormalization === "zscore" ? 6 : 5;
   const fittedSize = availablePerLabel / (maxChars * 0.6);
-  return Math.max(8, Math.min(13, Math.floor(fittedSize)));
+  return fittedSize >= CHART_FONT_PX ? CHART_FONT_PX : Math.max(8, Math.floor(fittedSize));
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -6,7 +6,8 @@
 // leading and its farther edge starting late and catching up, so it
 // stretches on the way and lands at its own width. While the group is
 // hovered (or an inactive segment keyboard-focused, .segmented-hover) the
-// card grows a little in place.
+// card grows a little in place. With a mouse the card can also be dragged
+// along the rail and dropped on another option (see "Dragging the card").
 //
 // The card is pieces, so it can stretch without warping its corners: a
 // cap at each end holding the rounded corners, a middle between them
@@ -35,8 +36,10 @@ const GAP = Math.max(...Array.from({ length: 101 }, (_, i) => LEAD(i / 100) - TR
 const HOVER_EASE = cubicBezier(0.22, 0.9, 0.3, 1);   // (--control-ease)
 const HOVER_SCALE = 1.04;
 const HOVER_MS = 180;
+const PRESS_MS = 80;       // held down: pressed in quickly (style.css --control-press-scale)
 const FRAME_MS = 1000 / 60;
 const CAN_HOVER = window.matchMedia("(hover: hover)");
+const DRAG_START_PX = 3;   // a press on the card moving this far sideways picks it up
 
 /** The move's length: quick for a neighbour, a little longer far away. */
 const moveMs = (px) => Math.min(420, 250 + px * 0.55);
@@ -76,7 +79,7 @@ export function enhanceSegmentedControl(group) {
   const val = (t, now) => t.from + (t.to - t.from) * t.ease(Math.min(1, Math.max(0, (now - t.t0) / t.dur)));
   let anims = [];
   let lastActive = null;
-  let hovered = false;
+  let scaled = 1;   // the card's scale it is on its way to
 
   /** The pieces' transforms for the card from `L` to `R`, scaled `s` about
    *  its middle; `Wc`, `Wm`: the shadow's and the middle's own widths. */
@@ -115,7 +118,9 @@ export function enhanceSegmentedControl(group) {
     anims = pieces.map((p, k) => p.animate(frames[k], { duration: end - now, easing: "linear" }));
   };
 
-  const place = () => {
+  /** Put the card on the active button: at once, or moving there if the
+   *  active button changed (or `settle`: back from a drag, to the same). */
+  const place = ({ settle = false } = {}) => {
     if (thumb.parentNode !== group) group.prepend(thumb);   // (buttons rebuilt)
     const buttons = group.querySelectorAll("button");
     let active = null;
@@ -127,13 +132,14 @@ export function enhanceSegmentedControl(group) {
     }
     thumb.hidden = !active;
     if (!active) { lastActive = null; return; }
+    if (drag?.started) return;   // the card is the pointer's until it lets go
     // The card overhangs its button by the rail's step and border on each side.
     const step = parseFloat(getComputedStyle(group).getPropertyValue("--rail-step")) || 0;
     const L = active.offsetLeft;
     const R = active.offsetLeft + active.offsetWidth + 2 * (step + 1);
     if (tw.L && tw.L.to === L && tw.R.to === R) { lastActive = active; return; }
     const now = performance.now();
-    const moving = active !== lastActive && lastActive !== null && tw.L
+    const moving = (settle || (active !== lastActive && lastActive !== null)) && tw.L
       && group.classList.contains("segmented-ready") && group.offsetWidth > 0 && !reducedMotion();
     lastActive = active;
     if (!moving) {
@@ -159,7 +165,8 @@ export function enhanceSegmentedControl(group) {
 
   // The card grows while the group is hovered, or an inactive segment
   // hovered or keyboard-focused (.segmented-hover, which also brings its
-  // hover border and shadow, style.css). (The class is only touched when
+  // hover border and shadow, style.css); held down it is pressed in, like a
+  // held dropdown (.seg-pressed). (The class is only touched when
   // it changes: even a no-op classList add/remove rewrites the attribute,
   // which the MutationObserver below would see and re-run this, without
   // end.)
@@ -170,19 +177,26 @@ export function enhanceSegmentedControl(group) {
     }
   };
   const grow = () => {
-    const want = !reducedMotion()
-      && (group.classList.contains("segmented-hover") || (CAN_HOVER.matches && group.matches(":hover")));
-    if (want === hovered) return;
-    hovered = want;
+    const want = reducedMotion() ? 1
+      : drag ? parseFloat(getComputedStyle(group).getPropertyValue("--control-press-scale")) || 1
+      : group.classList.contains("segmented-hover") || (CAN_HOVER.matches && group.matches(":hover")) ? HOVER_SCALE
+      : 1;
+    if (want === scaled) return;
+    scaled = want;
     const now = performance.now();
-    tw.S = { from: val(tw.S, now), to: want ? HOVER_SCALE : 1, t0: now, dur: HOVER_MS, ease: HOVER_EASE };
+    tw.S = { from: val(tw.S, now), to: want, t0: now, dur: drag ? PRESS_MS : HOVER_MS, ease: HOVER_EASE };
     draw(now);
   };
-  // The tinted button: the hovered one, else the keyboard-focused one (a
-  // mouse click focuses the segment it activates, where the tint is
-  // hidden anyway). Re-evaluated on every pointer / focus change and on
-  // every class change, e.g. the click that makes the tinted button active.
-  const focused = () => (group.contains(document.activeElement) ? document.activeElement.closest("button") : null);
+  // The tinted button: the hovered one, else the keyboard-focused one. Only
+  // focus the keyboard gave (:focus-visible): a press with the mouse focuses
+  // its segment too (in Chrome), and after the card was dragged off it, that
+  // segment is no longer the active one but must not look hovered.
+  // Re-evaluated on every pointer / focus change and on every class change,
+  // e.g. the click that makes the tinted button active.
+  const focused = () => {
+    const a = document.activeElement;
+    return group.contains(a) && a.matches(":focus-visible") ? a.closest("button") : null;
+  };
   const update = () => {
     showHover(group.querySelector("button:hover") || focused());
     grow();
@@ -192,13 +206,110 @@ export function enhanceSegmentedControl(group) {
   group.addEventListener("focusin", update);
   group.addEventListener("focusout", () => requestAnimationFrame(update));   // once focus has moved on
 
+  // Holding the card down (any pointer) presses it in. Dragging it, with a
+  // mouse: a press on the selected option that moves sideways picks it up. It follows the pointer along the rail,
+  // taking on the width of the options it passes, and the label under its
+  // middle darkens as the selected one's. Let go, the option under its
+  // middle is clicked (the page's own handler selects it) and the card
+  // moves into its place as after any click; on the same option, it moves
+  // back. A press that doesn't move is a click, as before.
+  let drag = null;
+  let swallowClick = false;
+  const slots = () => {
+    const step = parseFloat(getComputedStyle(group).getPropertyValue("--rail-step")) || 0;
+    return [...group.querySelectorAll("button")]
+      .filter((b) => b.offsetWidth > 0)
+      .map((b) => {
+        const w = b.offsetWidth + 2 * (step + 1);
+        return { b, c: b.offsetLeft + w / 2, w };
+      })
+      .sort((a, b) => a.c - b.c);
+  };
+  /** The card with its middle at `c` (px, the thumb box's), held within the
+   *  first and last options' places. */
+  const carry = (c) => {
+    const s = drag.slots, n = s.length;
+    c = Math.min(s[n - 1].c, Math.max(s[0].c, c));
+    let i = 0;
+    while (i < n - 2 && c > s[i + 1].c) i++;
+    const t = (c - s[i].c) / (s[i + 1].c - s[i].c || 1);
+    const w = s[i].w + (s[i + 1].w - s[i].w) * t;
+    tw.L = still(c - w / 2);
+    tw.R = still(c + w / 2);
+    draw(performance.now());
+    const over = (t < 0.5 ? s[i] : s[i + 1]).b;
+    if (over !== drag.over) {
+      drag.over.classList.remove("seg-over");
+      over.classList.add("seg-over");
+      drag.over = over;
+    }
+  };
+  const onMove = (e) => {
+    if (!drag || e.pointerId !== drag.id || !drag.canDrag) return;
+    const dx = e.clientX - drag.x0;
+    if (!drag.started) {
+      if (Math.abs(dx) < DRAG_START_PX) return;
+      drag.started = true;
+      try { group.setPointerCapture(e.pointerId); } catch { /* (the pointer is gone) */ }
+      group.classList.add("seg-dragging");
+      document.documentElement.classList.add("seg-grabbing");
+      drag.over.classList.add("seg-over");
+      grow();
+    }
+    carry(drag.c0 + dx);
+  };
+  const onEnd = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onEnd);
+    window.removeEventListener("pointercancel", onEnd);
+    group.classList.remove("seg-pressed");
+    grow();
+    if (!d.started) return;
+    group.classList.remove("seg-dragging");
+    document.documentElement.classList.remove("seg-grabbing");
+    d.over.classList.remove("seg-over");
+    // The release's own click (on the group, or on a button the drag ended
+    // over) is not a choice: the drop is.
+    swallowClick = true;
+    setTimeout(() => { swallowClick = false; }, 0);
+    if (e.type === "pointerup" && !d.over.classList.contains("active")) {
+      // Focus goes with the choice (if the press had put it in the group).
+      if (group.contains(document.activeElement)) d.over.focus({ preventScroll: true });
+      d.over.click();
+    }
+    place({ settle: true });
+    update();
+  };
+  group.addEventListener("pointerdown", (e) => {
+    if (drag || e.button !== 0) return;
+    const btn = e.target.closest?.("button");
+    if (!btn || !group.contains(btn) || !btn.classList.contains("active") || !tw.L) return;
+    const s = slots();
+    const now = performance.now();
+    drag = {
+      id: e.pointerId, x0: e.clientX, c0: (val(tw.L, now) + val(tw.R, now)) / 2, slots: s, over: btn, started: false,
+      canDrag: e.pointerType === "mouse" && s.length >= 2,
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    group.classList.add("seg-pressed");
+    grow();
+  });
+  group.addEventListener("click", (e) => {
+    if (swallowClick && e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+
   new MutationObserver(() => {
     place();
     update();
   }).observe(group, {
     attributes: true, attributeFilter: ["class"], subtree: true, childList: true,
   });
-  new ResizeObserver(place).observe(group);
+  new ResizeObserver(() => place()).observe(group);
   place();
   // Motion only after the first placement, so the card appears in place
   // instead of sliding in from the left edge.

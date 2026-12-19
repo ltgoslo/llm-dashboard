@@ -1,7 +1,8 @@
 // The Tasks and Models sections under the chart of the comparison pages
-// (noreval, noreval-gen): their collapsible headers, the task picker, and
-// the info card that shows a task's or a model's details. The model picker
-// itself lives in comparison.js, next to the model state it edits.
+// (noreval, noreval-gen, instruct): their folding on a phone, the task
+// picker, and the info card that shows a task's or a model's details. The
+// model picker itself lives in comparison.js, next to the model state it
+// edits.
 //
 // The progress pages keep the task-checkbox grid of ui.js.
 
@@ -17,30 +18,60 @@ import { reducedMotion, EASE_OUT, foldSection } from "./motion.js";
 export const PHONE_SCREEN = "(max-width: 640px), (max-height: 500px) and (pointer: coarse)";
 
 // ─────────────────────────────────────────────────────────────
-// Collapsible sections
+// Folding sections (phones)
 // ─────────────────────────────────────────────────────────────
 
-/** Make each .picker-module's header button fold its section away. The
- *  sections start open, except on a phone, where they would push the page
- *  far below the chart. A section folds to its header and back (motion.js
- *  foldSection), its toolbar fading along; .collapsed comes on once it has
- *  folded away. */
-export function initModuleToggles() {
-  const narrow = window.matchMedia(PHONE_SCREEN).matches;
+/** On a phone the Tasks and Models sections fold, and start folded: open,
+ *  they would make the page far longer than its chart. A section's title
+ *  is then a button the screen's width, with a chevron at its end (down
+ *  folded, up open, as the settings row's), that folds the section to its
+ *  title and back (motion.js foldSection), its toolbar fading along. Wider
+ *  screens show the sections open under plain titles. A window that turns
+ *  into a phone's gets the buttons with its sections open; one that turns
+ *  wider opens them. */
+export function initSectionFolds() {
+  const phone = window.matchMedia(PHONE_SCREEN);
+  const sections = [];
   for (const module of document.querySelectorAll(".picker-module")) {
-    const button = module.querySelector(".module-toggle");
-    if (!button) continue;
+    const title = module.querySelector(".module-header h3");
+    const body = module.querySelector(".module-body");
+    if (!title || !body) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "module-toggle";
+    button.setAttribute("aria-controls", body.id);
+    const name = document.createElement("span");
+    name.className = "module-name";
+    button.append(name);
     const actions = module.querySelector(".module-actions");
     const setFolded = (folded) => module.classList.toggle("collapsed", folded);
-    let open = !narrow;
-    setFolded(!open);
-    button.setAttribute("aria-expanded", String(open));
+    const section = { module, title, button, name, setFolded, open: true };
     button.addEventListener("click", () => {
-      open = !open;
-      button.setAttribute("aria-expanded", String(open));
-      foldSection(module, open, setFolded, { fade: actions });
+      section.open = !section.open;
+      button.setAttribute("aria-expanded", String(section.open));
+      foldSection(module, section.open, setFolded, { fade: actions });
     });
+    sections.push(section);
   }
+  const apply = (initial) => {
+    for (const s of sections) {
+      if (phone.matches === s.button.isConnected) continue;
+      if (phone.matches) {
+        s.name.append(...s.title.childNodes);
+        s.title.append(s.button);
+        s.open = !initial;
+        s.setFolded(initial);
+        s.button.setAttribute("aria-expanded", String(s.open));
+      } else {
+        if (!s.open) foldSection(s.module, true, s.setFolded);
+        s.open = true;
+        s.title.append(...s.name.childNodes);
+        s.button.remove();
+      }
+    }
+  };
+  apply(true);
+  phone.addEventListener("change", () => apply(false));
 }
 
 /** Checked / indeterminate state of a group checkbox from how many of its
@@ -76,8 +107,8 @@ export function initChartJump() {
     chartInView = entry.isIntersecting;
     if (chartInView) button.hidden = true;
   }, { threshold: 0.15 }).observe(chart);
-  // The controls that change what the chart shows (not the folding, the
-  // search or "Show more").
+  // The controls that change what the chart shows (not the folding or
+  // the search).
   const CHANGES = ".model-chip, .variant-pill, input[type=checkbox], .small-btn";
   sections.addEventListener("click", (e) => {
     if (!window.matchMedia(PHONE_SCREEN).matches || !e.target.closest(CHANGES)) return;
@@ -512,11 +543,5 @@ export function syncTaskPicker() {
   }
   for (const pill of root.querySelectorAll(".variant-pill")) {
     pill.setAttribute("aria-pressed", String(state.checkedTasks.has(pill.dataset.bench)));
-  }
-  const summary = document.getElementById("task-summary");
-  if (summary) {
-    const total = allKeys.length;
-    const n = on(allKeys);
-    summary.textContent = `${n} of ${total} selected`;
   }
 }
